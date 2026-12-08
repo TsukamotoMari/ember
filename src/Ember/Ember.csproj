@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Regenerate with tools/make-icon.ps1. WPF windows inherit the exe icon. -->
+    <ApplicationIcon>Assets\App\ember.ico</ApplicationIcon>
     <AssemblyName>Ember</AssemblyName>
     <RootNamespace>Ember</RootNamespace>
     <Version>0.1.0</Version>
@@ -25,6 +27,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ember.Tests" />
   </ItemGroup>
 
   <ItemGroup>

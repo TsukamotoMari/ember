@@ -37,6 +37,8 @@ public sealed class WebAppPanel : Grid, ISidePanelLifecycle, IDisposable
         })();
         """;
 
+    private static readonly List<WebAppPanel> Live = [];
+
     private readonly IBrowserHost _host;
     private readonly WebApp _app;
     private readonly TextBlock _status;
@@ -63,7 +65,13 @@ public sealed class WebAppPanel : Grid, ISidePanelLifecycle, IDisposable
 
         _suspendTimer = new DispatcherTimer { Interval = SuspendDelay };
         _suspendTimer.Tick += async (_, _) => await TrySuspendAsync();
+
+        Live.Add(this);
+        host.Window.Closed += (_, _) => Dispose();
     }
+
+    /// <summary>Every loaded sidebar app in every window (for the panic button).</summary>
+    public static IEnumerable<CoreWebView2?> Cores => Live.Select(p => p.Core);
 
     private CoreWebView2? Core => _view?.CoreWebView2;
 
@@ -101,9 +109,11 @@ public sealed class WebAppPanel : Grid, ISidePanelLifecycle, IDisposable
         {
             await view.EnsureCoreWebView2Async(_host.WebEnvironment);
             if (_disposed) return;
+            WebViewFixes.DetachHostWindowClose(view); // an app calling window.close() must not close Ember
             var core = view.CoreWebView2;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(CaptureProbe);
             core.NewWindowRequested += OnNewWindowRequested;
+            Downloads.DownloadStore.Attach(_host, core);
             core.IsDocumentPlayingAudioChanged += (_, _) =>
             {
                 // Music stopped while hidden: start the countdown again.
@@ -171,6 +181,7 @@ public sealed class WebAppPanel : Grid, ISidePanelLifecycle, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Live.Remove(this);
         _suspendTimer.Stop();
         if (_view == null) return;
         Children.Remove(_view);

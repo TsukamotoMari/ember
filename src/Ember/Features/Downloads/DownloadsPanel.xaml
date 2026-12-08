@@ -1,0 +1,56 @@
+<UserControl x:Class="Ember.Features.Downloads.DownloadsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource Ember.Text}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
+        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel Margin="10">
+        <Button DockPanel.Dock="Top" HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Content="Clear list"
+                Click="Clear_Click" ToolTip="Forget finished downloads. Files stay on disk." Margin="0,0,0,8"/>
+        <TextBlock x:Name="Problem" DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="{DynamicResource Ember.Accent}"/>
+        <Grid>
+            <TextBlock x:Name="Empty" Text="No downloads yet." Foreground="{DynamicResource Ember.TextDim}"
+                       HorizontalAlignment="Center" Margin="0,32,0,0"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="List">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource Ember.Surface}" BorderBrush="{DynamicResource Ember.Border}"
+                                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" ToolTip="{Binding FilePath}" TextTrimming="CharacterEllipsis"
+                                               FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource Ember.TextDim}"
+                                               FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    <ProgressBar Height="4" Margin="0,6,0,0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
+                                                 IsIndeterminate="{Binding IsSizeUnknown, Mode=OneWay}"
+                                                 Visibility="{Binding IsRunning, Converter={StaticResource Show}}"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,-4,-2">
+                                        <Button Style="{StaticResource RowButton}" Content="&#xE769;" ToolTip="Pause" AutomationProperties.Name="Pause"
+                                                Visibility="{Binding CanPause, Converter={StaticResource Show}}" Click="Pause_Click"/>
+                                        <Button Style="{StaticResource RowButton}" Content="&#xE768;" ToolTip="Resume" AutomationProperties.Name="Resume"
+                                                Visibility="{Binding CanResume, Converter={StaticResource Show}}" Click="Resume_Click"/>
+                                        <Button Style="{StaticResource RowButton}" Content="&#xE711;" ToolTip="Cancel download" AutomationProperties.Name="Cancel download"
+                                                Visibility="{Binding IsRunning, Converter={StaticResource Show}}" Click="Cancel_Click"/>
+                                        <Button Style="{StaticResource RowButton}" Content="&#xE8E5;" ToolTip="Open file" AutomationProperties.Name="Open file"
+                                                Visibility="{Binding CanOpen, Converter={StaticResource Show}}" Click="Open_Click"/>
+                                        <Button Style="{StaticResource RowButton}" Content="&#xE838;" ToolTip="Show in folder" AutomationProperties.Name="Show in folder"
+                                                Click="Folder_Click"/>
+                                        <Button Style="{StaticResource RowButton}" Content="&#xE74D;" ToolTip="Remove from list" AutomationProperties.Name="Remove from list"
+                                                Click="Remove_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

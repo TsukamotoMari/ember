@@ -14,11 +14,12 @@ public static class NewTabBridge
 {
     private const string Origin = "https://" + BrowserTab.NewTabHost + "/";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static IBrowserHost? _host;
+    private static bool _subscribed;
 
-    public static void Initialize(IBrowserHost host)
+    public static void Initialize()
     {
-        _host = host;
+        if (_subscribed) return; // once for all windows
+        _subscribed = true;
         ThemeService.Changed += (_, _) => Refresh();
         WallpaperStore.Changed += (_, _) => Refresh();
     }
@@ -38,12 +39,11 @@ public static class NewTabBridge
     /// <summary>Re-send look and speed dial to every open new tab page (after a settings change).</summary>
     public static void Refresh()
     {
-        if (_host?.Tabs is not { } tabs) return;
-        foreach (var tab in tabs.Tabs)
+        foreach (var (host, tab) in FeatureHosts.Tabs.ToList())
         {
             if (tab.Core is not { } core || !tab.IsNewTabPage) continue;
-            SendPage(_host, core);
-            SendFeeds(_host, core); // cached, and fills a section that was just switched on
+            SendPage(host, core);
+            SendFeeds(host, core); // cached, and fills a section that was just switched on
         }
     }
 

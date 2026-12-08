@@ -14,6 +14,8 @@ public partial class EmberSettings
     public string SearchUrl { get; set; } = "https://www.google.com/search?q={0}";
     public bool RestoreTabsOnStartup { get; set; } = true;
     public List<string> SavedTabs { get; set; } = new();
+    /// <summary>The first N entries of SavedTabs are pinned tabs.</summary>
+    public int SavedPinnedCount { get; set; }
     public bool AdBlockEnabled { get; set; } = true;
 
     // GX-style control

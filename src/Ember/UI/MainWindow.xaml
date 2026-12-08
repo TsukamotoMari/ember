@@ -27,22 +27,29 @@
                 <Grid Width="16" Height="16" Margin="10,0,8,0">
                     <Image x:Name="Favicon" Source="{Binding FaviconUrl, TargetNullValue={x:Null}}"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock x:Name="FallbackIcon" Text="&#xE774;" FontFamily="{DynamicResource Ember.IconFont}" FontSize="13"
+                               Foreground="{DynamicResource Ember.TextDim}" Visibility="Collapsed"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     <TextBlock x:Name="Spinner" Text="&#xE895;" FontFamily="{DynamicResource Ember.IconFont}" FontSize="13"
                                Foreground="{DynamicResource Ember.Accent}" Visibility="Collapsed"
                                HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                         <TextBlock.RenderTransform><RotateTransform x:Name="SpinnerRotate"/></TextBlock.RenderTransform>
                     </TextBlock>
                 </Grid>
-                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                <TextBlock Grid.Column="1" x:Name="TitleText" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                            Foreground="{DynamicResource Ember.Text}"/>
-                <TextBlock Grid.Column="2" x:Name="Audio" Text="&#xE767;" FontFamily="{DynamicResource Ember.IconFont}"
-                           FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Ember.TextDim}"
-                           Visibility="Collapsed"/>
-                <Button Grid.Column="3" Style="{StaticResource IconButton}" Width="22" Height="22" FontSize="9" Margin="4,0,6,0"
+                <Button Grid.Column="2" x:Name="Audio" Style="{StaticResource IconButton}" Width="22" Height="22" FontSize="11"
+                        Content="&#xE767;" Visibility="Collapsed" Click="MuteTabButton_Click" ToolTip="Mute tab"/>
+                <Button Grid.Column="3" x:Name="CloseButton" Style="{StaticResource IconButton}" Width="22" Height="22" FontSize="9" Margin="4,0,6,0"
                         Content="&#xE8BB;" Click="CloseTabButton_Click" ToolTip="Close tab (Ctrl+W)"/>
             </Grid>
             <DataTemplate.Triggers>
+                <!-- No favicon yet (unloaded or icon-less site): show a globe so pinned tabs are never blank -->
+                <DataTrigger Binding="{Binding FaviconUrl}" Value="{x:Null}">
+                    <Setter TargetName="FallbackIcon" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsLoading}" Value="True">
+                    <Setter TargetName="FallbackIcon" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="Spinner" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="Favicon" Property="Visibility" Value="Hidden"/>
                     <DataTrigger.EnterActions>
@@ -59,6 +66,16 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsAudible}" Value="True">
                     <Setter TargetName="Audio" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                    <Setter TargetName="Audio" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Audio" Property="Content" Value="&#xE74F;"/>
+                    <Setter TargetName="Audio" Property="ToolTip" Value="Unmute tab"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                    <Setter TargetName="TitleText" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="CloseButton" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Audio" Property="Visibility" Value="Collapsed"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsSleeping}" Value="True">
                     <Setter TargetName="TabRoot" Property="Opacity" Value="0.5"/>
@@ -95,6 +112,12 @@
                 </Setter.Value>
             </Setter>
             <EventSetter Event="PreviewMouseDown" Handler="TabItem_PreviewMouseDown"/>
+            <EventSetter Event="PreviewMouseRightButtonUp" Handler="TabItem_RightClick"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                    <Setter Property="Width" Value="40"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
@@ -115,7 +138,7 @@
             <Border Grid.Column="0" Grid.RowSpan="3" Background="{DynamicResource Ember.Bg}"
                     BorderBrush="{DynamicResource Ember.Border}" BorderThickness="0,0,1,0">
                 <DockPanel>
-                    <Border DockPanel.Dock="Top" Width="28" Height="28" Margin="0,6,0,6" CornerRadius="8"
+                    <Border x:Name="Logo" DockPanel.Dock="Top" Width="28" Height="28" Margin="0,6,0,6" CornerRadius="8"
                             Background="{DynamicResource Ember.Accent}" ToolTip="Ember">
                         <TextBlock Text="E" FontWeight="Bold" FontSize="16" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -151,6 +174,13 @@
                     <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="CloseWindow_Click" ToolTip="Close"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="6,0,0,0" HorizontalAlignment="Left">
+                    <Border x:Name="PrivateBadge" Visibility="Collapsed" CornerRadius="6" Padding="8,2" Margin="0,8,6,0"
+                            VerticalAlignment="Center" ToolTip="Private window">
+                        <TextBlock Text="PRIVATE" FontSize="10" FontWeight="Bold" Foreground="White"/>
+                    </Border>
+                    <ScrollViewer x:Name="TabScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  CanContentScroll="False" Focusable="False" WindowChrome.IsHitTestVisibleInChrome="True"
+                                  PreviewMouseWheel="TabScroller_PreviewMouseWheel">
                     <ListBox x:Name="TabStrip" Background="Transparent" BorderThickness="0" Padding="0"
                              ItemTemplate="{StaticResource TabTemplate}" ItemContainerStyle="{StaticResource TabItemStyle}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -163,6 +193,7 @@
                             <ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
                         </ListBox.Template>
                     </ListBox>
+                    </ScrollViewer>
                     <Button Style="{StaticResource IconButton}" Content="&#xE710;" Margin="4,6,0,0" VerticalAlignment="Center"
                             WindowChrome.IsHitTestVisibleInChrome="True" Click="NewTab_Click" ToolTip="New tab (Ctrl+T)"/>
                 </StackPanel>

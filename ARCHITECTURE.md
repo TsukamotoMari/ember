@@ -13,9 +13,20 @@ src/Ember/
   Themes/Theme.xaml  shared brushes + control styles                                             [shared: append-only]
 ```
 
+## Process and window model
+- `App` owns startup: `SingleInstance.TryAcquire` (a per-user mutex keyed on the data folder + a current-user-only
+  named pipe; a second launch forwards its arguments and exits) → `BrowserCore.Initialize()` → windows.
+- `BrowserCore` holds what all windows share: the WebView2 environment, CPU limiter, history, bookmarks, ad blocker.
+  `Initialize()` must run before WebView2 starts so its processes inherit the CPU job object.
+- Any number of `MainWindow`s; the app exits when the last one closes. A window is normal or private
+  (`IBrowserHost.IsPrivate`); private windows use InPrivate controllers and must not write history or session.
+- `Paths.Root` is `%LOCALAPPDATA%\Ember`, or `EMBER_HOME` when set (tests and side-by-side test runs).
+- Unhandled UI exceptions are logged (`Core/Log.cs`) and shown; 5 within a minute closes the app cleanly.
+
 ## Seams between shell and features
 - `Features/FeatureRegistry.cs` is the **only** call site from the shell into features:
-  `Initialize(host)`, `GetSidebarItems(host)`, `OnTabCreated(host, tab)`, `OpenSettings(host)`.
+  `Initialize(host)` (runs once per window; app-wide setup must be idempotent), `GetSidebarItems(host)`,
+  `OnTabCreated(host, tab)`, `OpenSettings(host, page)`.
 - `IBrowserHost` (Core/IBrowserHost.cs) is what features use: environment, settings, tabs, history,
   bookmarks, ad blocker, `OpenTabAsync`, `NavigateActive`, `ToggleSidePanel`.
 - Side panels: return `SidebarItem(id, glyph, tooltip, createPanel, width)`; implement
@@ -24,7 +35,7 @@ src/Ember/
 - Theme: all colors are `DynamicResource Ember.*` brushes; replace them in `Application.Current.Resources` to re-theme.
 
 ## Invariants
-- One shared `CoreWebView2Environment` (one browser process group, one profile at %LOCALAPPDATA%\Ember\Profile).
+- One shared `CoreWebView2Environment` (one browser process group, one profile under `Paths.Profile`).
 - Background tabs are `Visibility.Hidden` (never Collapsed) so their HWND exists.
 - A tab's `CoreWebView2` can be disposed by the RAM limiter at any time; never cache it, use `tab.Core`.
 - WebView2 is an HWND: WPF content can't overlap it (airspace). Use a `Popup` for overlays.
@@ -36,4 +47,5 @@ src/Ember/
 dotnet build src/Ember
 src/Ember/bin/Debug/net10.0-windows/Ember.exe [url]
 dotnet publish src/Ember -c Release   # ReadyToRun, framework-dependent, win-x64
+dotnet test tests/Ember.Tests         # xunit; a module initializer points EMBER_HOME at a temp folder
 ```

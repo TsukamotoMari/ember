@@ -15,7 +15,7 @@ public sealed class BrowserTab : ObservableObject
     private string _title = "New Tab";
     private string _url = "";
     private string? _faviconUrl;
-    private bool _isLoading, _isSleeping, _isDiscarded, _isAudible, _isMuted, _isActive;
+    private bool _isLoading, _isSleeping, _isDiscarded, _isAudible, _isMuted, _isActive, _isPinned;
     private double _memoryMb, _cpuPercent;
     private int _blockedCount;
 
@@ -24,6 +24,36 @@ public sealed class BrowserTab : ObservableObject
 
     internal string? PendingUrl { get; set; }
     internal Task? CreationTask { get; set; }
+
+    private int _keepAliveCount;
+
+    /// <summary>True while a <see cref="KeepViewAlive"/> handle is undisposed.</summary>
+    public bool IsKeptAlive => Volatile.Read(ref _keepAliveCount) > 0;
+
+    /// <summary>Raised (on any thread) when the last keep-alive handle is disposed.</summary>
+    internal event Action<BrowserTab>? KeepAliveReleased;
+
+    /// <summary>
+    /// Keeps this tab's WebView (and so its downloads) alive: while any handle is undisposed the tab is
+    /// never slept or discarded, and closing it only hides and mutes the view; the view is disposed when the
+    /// last handle goes. Dispose the handle when the work finishes. Disposing twice is harmless.
+    /// </summary>
+    public IDisposable KeepViewAlive()
+    {
+        Interlocked.Increment(ref _keepAliveCount);
+        return new KeepAliveHandle(this);
+    }
+
+    private sealed class KeepAliveHandle(BrowserTab tab) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+            if (Interlocked.Decrement(ref tab._keepAliveCount) == 0) tab.KeepAliveReleased?.Invoke(tab);
+        }
+    }
 
     public DateTime LastActiveUtc { get; internal set; } = DateTime.UtcNow;
 
@@ -49,6 +79,8 @@ public sealed class BrowserTab : ObservableObject
     public bool IsAudible { get => _isAudible; set => Set(ref _isAudible, value); }
     public bool IsMuted { get => _isMuted; set => Set(ref _isMuted, value); }
     public bool IsActive { get => _isActive; set => Set(ref _isActive, value); }
+    /// <summary>Pinned tabs are icon-only, kept at the start of the strip and survive "close other tabs".</summary>
+    public bool IsPinned { get => _isPinned; set => Set(ref _isPinned, value); }
     public double MemoryMb { get => _memoryMb; set => Set(ref _memoryMb, value); }
     public double CpuPercent { get => _cpuPercent; set => Set(ref _cpuPercent, value); }
     public int BlockedCount { get => _blockedCount; set => Set(ref _blockedCount, value); }

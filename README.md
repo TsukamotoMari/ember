@@ -4,6 +4,13 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
 
 ## Features
 - **Tabs**: drag to reorder, middle-click to close, Ctrl+Shift+T to reopen, session restore (restored tabs load lazily).
+  The strip scrolls (mouse wheel) when it's full. Right-click a tab to pin, mute, duplicate, bookmark or close others/to the right.
+- **Private windows** (Ctrl+Shift+N or `Ember.exe --private`): InPrivate WebView2 session, nothing written to history or the saved session.
+- **Single instance**: links opened from other apps land as a new tab in the running window.
+- **Default browser**: Settings > General > *Make Ember my default browser* registers Ember (per user, no admin)
+  and opens Windows' Default apps page, where Windows requires you to confirm.
+- **Downloads panel** (Ctrl+J), **site permissions** (Settings > Site permissions) and a **panic button**
+  (F9 by default: mutes every tab and minimizes, optionally switching to a safe page; Shift+F9 unmutes).
 - **GX Control** (rail icon): live RAM/CPU readout, RAM limiter (sleeps then unloads background tabs),
   CPU limiter (Windows job-object hard cap), network limiter, idle tab sleeping, Hot Tabs Killer.
 - **Ad & tracker blocker**: EasyList + EasyPrivacy + Peter Lowe domain rules, auto-refreshed weekly.
@@ -25,6 +32,9 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
 | F5 / Ctrl+F5 | Reload / hard reload |
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+J | Bookmark, history, bookmarks, downloads |
+| Ctrl+F | Find in page |
+| Ctrl+Shift+N | New private window |
+| F9 | Panic button (configurable) |
 | F11 | Full screen |
 | Shift+Esc | Browser task manager |
 
@@ -38,9 +48,13 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
 dotnet build src/Ember
 src/Ember/bin/Debug/net10.0-windows/Ember.exe            # optional: pass a URL
 dotnet publish src/Ember -c Release -o publish          # optimized (ReadyToRun) build in ./publish
+dotnet test tests/Ember.Tests                           # unit tests (use a throwaway data folder)
 ```
+Set `EMBER_REGISTRY_TESTS=1` to also run the default-browser registry round-trip (writes and then removes HKCU keys).
 
-User data lives in `%LOCALAPPDATA%\Ember` (`Profile` = cookies/cache/extensions, `Data` = settings, history, bookmarks).
+User data lives in `%LOCALAPPDATA%\Ember` (`Profile` = cookies/cache/extensions, `Data` = settings, history, bookmarks,
+`Logs` = daily logs kept 7 days; URLs are never logged). Set `EMBER_HOME` to use another folder (handy for testing;
+each data folder gets its own single instance).
 
 ## Known limits
 - Ad blocking is domain-level only: no cosmetic filtering, so first-party ads (e.g. YouTube video ads) aren't blocked.

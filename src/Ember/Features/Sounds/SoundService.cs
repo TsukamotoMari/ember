@@ -38,25 +38,34 @@ public static class SoundService
 
     private static readonly Dictionary<UiSound, SoundPlayer> Players = new();
     private static readonly Dictionary<CoreWebView2, string> Scripts = new();
-    private static IBrowserHost? _host;
+    private static bool _handlersRegistered;
     private static int _builtVolume = -1;
     private static long _lastKeyTick;
-    private static bool _live;
+    private static long _hushUntil;
 
+    /// <summary>Called once per window.</summary>
     public static void Initialize(IBrowserHost host)
     {
-        _host = host;
-        host.Tabs.Tabs.CollectionChanged += OnTabsChanged;
+        // Stay silent while the window's session is being restored.
+        var live = false;
+        host.Window.Dispatcher.BeginInvoke(() => live = true, DispatcherPriority.ApplicationIdle);
+        host.Tabs.Tabs.CollectionChanged += (_, e) => OnTabsChanged(e, live);
+
+        // Class handlers cover every window, so they are registered only once.
+        if (_handlersRegistered) return;
+        _handlersRegistered = true;
         EventManager.RegisterClassHandler(typeof(ButtonBase), ButtonBase.ClickEvent, new RoutedEventHandler(OnClick));
         EventManager.RegisterClassHandler(typeof(TextBoxBase), UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnKeyDown));
         EventManager.RegisterClassHandler(typeof(PasswordBox), UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnKeyDown));
-        // Stay silent while the session is being restored.
-        host.Window.Dispatcher.BeginInvoke(() => _live = true, DispatcherPriority.ApplicationIdle);
     }
+
+    /// <summary>No sounds for a moment (the panic button must not announce itself).</summary>
+    public static void Hush() => _hushUntil = Environment.TickCount64 + 1500;
 
     public static void Play(UiSound sound)
     {
-        if (_host?.Settings is not { } s) return;
+        var s = EmberSettings.Current;
+        if (Environment.TickCount64 < _hushUntil) return;
         if (sound == UiSound.Key ? !s.TypingSoundsEnabled : !s.UiSoundsEnabled) return;
         PlayAlways(sound);
     }
@@ -64,7 +73,8 @@ public static class SoundService
     /// <summary>Plays regardless of the toggles (used by the settings preview).</summary>
     public static void PlayAlways(UiSound sound)
     {
-        if (_host?.Settings is not { } s || s.SoundVolume <= 0) return;
+        var s = EmberSettings.Current;
+        if (s.SoundVolume <= 0) return;
         if (_builtVolume != s.SoundVolume) Rebuild(s.SoundVolume);
         try
         {
@@ -99,10 +109,10 @@ public static class SoundService
     }
 
     /// <summary>Call after the typing-sound toggle changes so open tabs pick it up.</summary>
-    public static void RefreshTypingScripts(IBrowserHost host)
+    public static void RefreshTypingScripts()
     {
-        var enabled = host.Settings.TypingSoundsEnabled;
-        foreach (var tab in host.Tabs.Tabs)
+        var enabled = EmberSettings.Current.TypingSoundsEnabled;
+        foreach (var (_, tab) in FeatureHosts.Tabs)
         {
             if (tab.Core is not { } core) continue;
             if (enabled)
@@ -139,15 +149,15 @@ public static class SoundService
         Play(UiSound.Key);
     }
 
-    private static void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private static void OnTabsChanged(NotifyCollectionChangedEventArgs e, bool live)
     {
         if (e.Action == NotifyCollectionChangedAction.Remove)
         {
             // Drop references to disposed WebViews.
-            var alive = _host!.Tabs.Tabs.Select(t => t.View?.CoreWebView2).ToHashSet();
+            var alive = FeatureHosts.Tabs.Select(x => x.Tab.View?.CoreWebView2).ToHashSet();
             foreach (var core in Scripts.Keys.Where(c => !alive.Contains(c)).ToList()) Scripts.Remove(core);
         }
-        if (!_live) return;
+        if (!live) return;
         // Unloaded tabs arrive in bulk (session restore, tab import): no sound for those.
         if (e.Action == NotifyCollectionChangedAction.Add)
         {

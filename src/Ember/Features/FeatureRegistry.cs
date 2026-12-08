@@ -13,15 +13,22 @@ public static class FeatureRegistry
     /// <summary>Called once after the WebView2 environment and tab manager exist, before tabs open.</summary>
     public static void Initialize(IBrowserHost host)
     {
+        FeatureHosts.Add(host);
         ThemeService.Apply(host.Settings.AccentColor);
         SoundService.Initialize(host);
-        NewTab.NewTabBridge.Initialize(host);
+        NewTab.NewTabBridge.Initialize();
+        Panic.PanicButton.Attach(host.Window, host);
+        Downloads.DownloadNotifier.Initialize(host);
     }
 
     /// <summary>Extra left-rail items, shown after the built-in GX Control / History / Bookmarks.</summary>
     public static IEnumerable<SidebarItem> GetSidebarItems(IBrowserHost host)
     {
+        yield return new SidebarItem("downloads", "\uE896", "Downloads", () => new Downloads.DownloadsPanel(host), 360);
         yield return new SidebarItem("ai", "", "Claude", () => new Ai.AiPanel(host), 420);
+
+        // Sidebar apps keep you signed in, which a private window must not do.
+        if (host.IsPrivate) yield break;
 
         foreach (var app in Sidebar.WebAppCatalog.All)
         {
@@ -35,6 +42,7 @@ public static class FeatureRegistry
     {
         SoundService.AttachTab(host, tab);
         NewTab.NewTabBridge.Attach(host, tab);
+        if (tab.Core is { } core) Downloads.DownloadStore.Attach(host, core, tab.KeepViewAlive);
     }
 
     /// <param name="page">Optional page to show first, e.g. "import". Unknown values fall back to General.</param>

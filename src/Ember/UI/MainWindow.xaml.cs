@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Ember.Core;
 using Ember.Features;
 using Ember.Gx;
@@ -18,7 +19,7 @@ public partial class MainWindow : Window, IBrowserHost
         DependencyProperty.Register(nameof(TabWidth), typeof(double), typeof(MainWindow), new PropertyMetadata(220.0));
 
     private readonly Dictionary<string, SidebarEntry> _sidebar = new();
-    private readonly CpuLimiter _cpuLimiter = new();
+    private readonly string? _startupUrl;
     private string? _openPanelId;
     private bool _syncingSelection;
     private bool _settingAddressText;
@@ -26,11 +27,12 @@ public partial class MainWindow : Window, IBrowserHost
     private WindowState _preFullscreenState;
     private Point _dragStart;
 
-    public MainWindow()
+    public MainWindow(bool isPrivate = false, string? startupUrl = null)
     {
+        IsPrivate = isPrivate;
+        _startupUrl = startupUrl;
         InitializeComponent();
-        // Must happen before WebView2 starts so its processes inherit the CPU limiter's job.
-        _cpuLimiter.Initialize();
+        if (isPrivate) ApplyPrivateLook();
         Loaded += async (_, _) => await InitializeBrowserAsync();
         StateChanged += (_, _) => UpdateWindowFrame();
         SizeChanged += (_, _) => UpdateTabWidth();
@@ -46,45 +48,46 @@ public partial class MainWindow : Window, IBrowserHost
 
     // IBrowserHost
     public Window Window => this;
+    public bool IsPrivate { get; }
     public CoreWebView2Environment WebEnvironment { get; private set; } = null!;
     public EmberSettings Settings => EmberSettings.Current;
     public TabManager Tabs { get; private set; } = null!;
-    public HistoryService History { get; } = new();
-    public BookmarkService Bookmarks { get; } = new();
-    public AdBlocker AdBlocker { get; private set; } = null!;
+    public HistoryService History => BrowserCore.History;
+    public BookmarkService Bookmarks => BrowserCore.Bookmarks;
+    public AdBlocker AdBlocker => BrowserCore.AdBlocker;
     public GxController Gx { get; private set; } = null!;
 
     private async Task InitializeBrowserAsync()
     {
         try
         {
-            var options = new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true };
-            WebEnvironment = await CoreWebView2Environment.CreateAsync(null, Paths.Profile, options);
+            WebEnvironment = await BrowserCore.GetEnvironmentAsync();
         }
-        catch (WebView2RuntimeNotFoundException)
+        catch (WebView2RuntimeNotFoundException ex)
         {
+            Log.Error("WebView2 runtime not found", ex);
             MessageBox.Show("Ember needs the Microsoft Edge WebView2 Runtime.\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703",
                 "Ember", MessageBoxButton.OK, MessageBoxImage.Error);
             Close();
             return;
         }
 
-        AdBlocker = new AdBlocker(Settings.AdBlockEnabled);
-        _ = AdBlocker.UpdateListsIfStaleAsync();
-
-        Tabs = new TabManager(TabHost, WebEnvironment);
+        Tabs = new TabManager(TabHost, WebEnvironment, IsPrivate);
         TabStrip.ItemsSource = Tabs.Tabs;
         Tabs.Tabs.CollectionChanged += OnTabsCollectionChanged;
         Tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
         Tabs.CoreCreated += (_, tab) => OnCoreCreated(tab);
-        Tabs.PageVisited += (_, tab) => History.Add(tab.Url, tab.Title);
+        Tabs.PageVisited += (_, tab) =>
+        {
+            if (!IsPrivate) History.Add(tab.Url, tab.Title);
+        };
         Tabs.FullScreenChanged += (_, tab) =>
         {
             if (tab == Tabs.Active) SetFullscreen(tab.Core?.ContainsFullScreenElement == true);
         };
         Bookmarks.Changed += (_, _) => UpdateNavState();
 
-        Gx = new GxController(Tabs, WebEnvironment, _cpuLimiter, Settings);
+        Gx = new GxController(Tabs, WebEnvironment, BrowserCore.Cpu, Settings);
         Gx.Start();
 
         BuildSidebar();
@@ -94,12 +97,18 @@ public partial class MainWindow : Window, IBrowserHost
 
     private async Task RestoreTabsAsync()
     {
+        if (IsPrivate)
+        {
+            await Tabs.OpenAsync(_startupUrl == null ? null : ResolveInput(_startupUrl));
+            return;
+        }
         if (Settings.RestoreTabsOnStartup)
         {
             // Restored tabs start unloaded and only load when first activated: fast startup, low RAM.
-            foreach (var url in Settings.SavedTabs) Tabs.AddUnloaded(url);
+            for (var i = 0; i < Settings.SavedTabs.Count; i++)
+                Tabs.AddUnloaded(Settings.SavedTabs[i], pinned: i < Settings.SavedPinnedCount);
         }
-        if (App.StartupUrl != null) await Tabs.OpenAsync(App.StartupUrl);
+        if (_startupUrl != null && ResolveInput(_startupUrl) is { } startUrl) await Tabs.OpenAsync(startUrl);
         else if (Tabs.Tabs.Count == 0) await Tabs.OpenAsync(null);
         else Tabs.Activate(Tabs.Tabs[0]);
     }
@@ -117,7 +126,8 @@ public partial class MainWindow : Window, IBrowserHost
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         var tab = (BrowserTab)sender!;
-        if (e.PropertyName == nameof(BrowserTab.Title)) History.UpdateTitle(tab.Url, tab.Title);
+        if (e.PropertyName == nameof(BrowserTab.Title) && !IsPrivate) History.UpdateTitle(tab.Url, tab.Title);
+        if (e.PropertyName == nameof(BrowserTab.IsPinned)) UpdateTabWidth();
         if (tab == Tabs.Active
             && e.PropertyName is nameof(BrowserTab.Url) or nameof(BrowserTab.Title)
                 or nameof(BrowserTab.IsLoading) or nameof(BrowserTab.BlockedCount))
@@ -137,6 +147,7 @@ public partial class MainWindow : Window, IBrowserHost
     private void OnActiveChanged(BrowserTab tab)
     {
         SyncSelection();
+        ScrollActiveTabIntoView();
         UpdateNavState();
         if (_isFullscreen) SetFullscreen(false);
         if (tab.IsNewTabPage) FocusAddressBar();
@@ -156,13 +167,34 @@ public partial class MainWindow : Window, IBrowserHost
         else SyncSelection(); // never leave the strip with nothing selected
     }
 
+    private const double MinTabWidth = 96;  // below this titles are unreadable: scroll instead
+    private const double MaxTabWidth = 240;
+    private const double PinnedTabWidth = 40;
+
     private void UpdateTabWidth()
     {
         if (Tabs == null) return;
         // Caption buttons (3 x 46), new-tab button and margins take the rest.
-        var available = TabStripArea.ActualWidth - 3 * 46 - 60;
-        TabWidth = Math.Clamp(available / Math.Max(1, Tabs.Tabs.Count) - 2, 40, 240);
+        var available = Math.Max(0, TabStripArea.ActualWidth - 3 * 46 - 60);
+        var pinned = Tabs.Tabs.Count(t => t.IsPinned);
+        var unpinned = Math.Max(1, Tabs.Tabs.Count - pinned);
+        TabWidth = Math.Clamp((available - pinned * (PinnedTabWidth + 2)) / unpinned - 2, MinTabWidth, MaxTabWidth);
+        TabScroller.MaxWidth = available;
     }
+
+    private void TabScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        TabScroller.ScrollToHorizontalOffset(TabScroller.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    /// <summary>Scrolls the strip so the active tab is visible (after layout, since it may have just been added).</summary>
+    private void ScrollActiveTabIntoView() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (Tabs?.Active is { } tab && TabStrip.ItemContainerGenerator.ContainerFromItem(tab) is FrameworkElement item)
+                item.BringIntoView();
+        });
 
     // ----- Navigation state -----------------------------------------------------------------
 
@@ -194,7 +226,8 @@ public partial class MainWindow : Window, IBrowserHost
         ShieldButton.Foreground = AdBlocker.Enabled ? (Brush)FindResource("Ember.Accent") : (Brush)FindResource("Ember.TextDim");
         ShieldButton.ToolTip = AdBlocker.Enabled ? $"Ad blocker on - {blocked} blocked on this page" : "Ad blocker off";
 
-        Title = tab == null ? "Ember" : $"{tab.Title} - Ember";
+        var suffix = IsPrivate ? "Ember (Private)" : "Ember";
+        Title = tab == null ? suffix : $"{tab.Title} - {suffix}";
     }
 
     private void SetAddressText(string text)
@@ -235,27 +268,7 @@ public partial class MainWindow : Window, IBrowserHost
         tab.View?.Focus();
     }
 
-    /// <summary>Turns address-bar input into a URL: explicit URLs, bare domains, or a web search.</summary>
-    public string? ResolveInput(string input)
-    {
-        var text = input.Trim();
-        if (text.Length == 0) return null;
-
-        if (Uri.TryCreate(text, UriKind.Absolute, out var uri)
-            && uri.Scheme is "http" or "https" or "file" or "about" or "edge" or "view-source" or "data")
-            return uri.AbsoluteUri;
-
-        if (!text.Contains(' '))
-        {
-            var isLocal = text.StartsWith("localhost", StringComparison.OrdinalIgnoreCase)
-                       || text.StartsWith("127.0.0.1");
-            var candidate = (isLocal ? "http://" : "https://") + text;
-            if (Uri.TryCreate(candidate, UriKind.Absolute, out var guessed)
-                && (isLocal || (guessed.Host.Contains('.') && !guessed.Host.EndsWith('.'))))
-                return guessed.AbsoluteUri;
-        }
-        return string.Format(Settings.SearchUrl, Uri.EscapeDataString(text));
-    }
+    public string? ResolveInput(string input) => AddressInput.Resolve(input, Settings.SearchUrl);
 
     // ----- Address bar ---------------------------------------------------------------------
 
@@ -404,17 +417,19 @@ public partial class MainWindow : Window, IBrowserHost
         }
         var core = Tabs.Active?.Core;
         Add("New tab", "Ctrl+T", () => _ = Tabs.OpenAsync(null));
+        Add("New private window", "Ctrl+Shift+N", OpenPrivateWindow);
         Add("Reopen closed tab", "Ctrl+Shift+T", Tabs.ReopenClosed);
         menu.Items.Add(new Separator());
         Add("History", "Ctrl+H", () => ToggleSidePanel("history"));
         Add("Bookmarks", "Ctrl+Shift+O", () => ToggleSidePanel("bookmarks"));
-        Add("Downloads", "Ctrl+J", () => core?.OpenDefaultDownloadDialog());
+        Add("Downloads", "Ctrl+J", ShowDownloads);
         Add("GX Control", "", () => ToggleSidePanel("gx"));
         Add("Import from another browser...", "", () => FeatureRegistry.OpenSettings(this, "import"));
         menu.Items.Add(new Separator());
         Add("Zoom in", "Ctrl++", () => Zoom(+0.1));
         Add("Zoom out", "Ctrl+-", () => Zoom(-0.1));
         Add("Reset zoom", "Ctrl+0", () => Zoom(0));
+        Add("Find in page...", "Ctrl+F", FindInPage);
         Add("Print...", "Ctrl+P", () => core?.ShowPrintUI());
         Add("Full screen", "F11", () => SetFullscreen(!_isFullscreen));
         menu.Items.Add(new Separator());
@@ -422,6 +437,36 @@ public partial class MainWindow : Window, IBrowserHost
         Add("Browser task manager", "Shift+Esc", () => core?.OpenTaskManagerWindow());
         Add("Settings", "", () => FeatureRegistry.OpenSettings(this));
         ShowMenu(menu, MenuButton);
+    }
+
+    /// <summary>The Downloads side panel when the feature provides one, otherwise Edge's built-in flyout.</summary>
+    private void ShowDownloads()
+    {
+        if (_sidebar.ContainsKey("downloads")) ToggleSidePanel("downloads");
+        else Tabs.Active?.Core?.OpenDefaultDownloadDialog();
+    }
+
+    /// <summary>
+    /// Opens WebView2's find bar. Handled by the shell so it also works when focus is in the
+    /// address bar or a side panel, where the page never sees the keystroke.
+    /// </summary>
+    private async void FindInPage()
+    {
+        var tab = Tabs.Active;
+        if (tab?.Core is not { } core || tab.View == null) return;
+        try
+        {
+            tab.View.Focus();
+            var options = WebEnvironment.CreateFindOptions();
+            options.FindTerm = "";
+            options.SuppressDefaultFindDialog = false;
+            options.ShouldHighlightAllMatches = true;
+            await core.Find.StartAsync(options);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Find in page failed", ex);
+        }
     }
 
     private static void ShowMenu(ContextMenu menu, FrameworkElement target)
@@ -446,6 +491,49 @@ public partial class MainWindow : Window, IBrowserHost
         if ((sender as FrameworkElement)?.DataContext is BrowserTab tab) Tabs.Close(tab);
     }
 
+    private void MuteTabButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BrowserTab { Core: { } core }) core.IsMuted = !core.IsMuted;
+    }
+
+    private void TabItem_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not BrowserTab tab) return;
+        e.Handled = true;
+        var menu = new ContextMenu();
+        void Add(string header, string gesture, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, InputGestureText = gesture, IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        var index = Tabs.Tabs.IndexOf(tab);
+        var hasUnpinnedOthers = Tabs.Tabs.Any(t => t != tab && !t.IsPinned);
+        Add("New tab to the right", "", () => _ = Tabs.OpenAsync(null, index: index + 1));
+        menu.Items.Add(new Separator());
+        Add("Reload", "F5", () =>
+        {
+            if (tab.Core != null) Reload(tab, hard: false);
+            else Tabs.Activate(tab); // unloaded: activating loads it
+        });
+        Add("Duplicate", "", () => _ = Tabs.DuplicateAsync(tab));
+        Add(tab.IsPinned ? "Unpin" : "Pin", "", () => Tabs.SetPinned(tab, !tab.IsPinned));
+        Add(tab.IsMuted ? "Unmute tab" : "Mute tab", "", () =>
+        {
+            if (tab.Core != null) tab.Core.IsMuted = !tab.Core.IsMuted;
+        }, enabled: tab.Core != null);
+        Add(Bookmarks.IsBookmarked(tab.Url) ? "Remove bookmark" : "Bookmark tab", "", () => Bookmarks.Toggle(tab.Url, tab.Title),
+            enabled: !tab.IsNewTabPage && !string.IsNullOrEmpty(tab.Url));
+        menu.Items.Add(new Separator());
+        Add("Close", "Ctrl+W", () => Tabs.Close(tab));
+        Add("Close other tabs", "", () => Tabs.CloseOthers(tab), enabled: hasUnpinnedOthers);
+        Add("Close tabs to the right", "", () => Tabs.CloseToTheRight(tab),
+            enabled: Tabs.Tabs.Skip(index + 1).Any(t => !t.IsPinned));
+        Add("Reopen closed tab", "Ctrl+Shift+T", Tabs.ReopenClosed);
+        menu.PlacementTarget = (UIElement)sender;
+        menu.IsOpen = true;
+    }
+
     private void TabItem_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Middle && (sender as FrameworkElement)?.DataContext is BrowserTab tab)
@@ -464,14 +552,26 @@ public partial class MainWindow : Window, IBrowserHost
         if (e.LeftButton != MouseButtonState.Pressed) return;
         var delta = e.GetPosition(TabStrip) - _dragStart;
         if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance) return;
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is BrowserTab tab && !(e.OriginalSource is Button))
+        if (e.OriginalSource is DependencyObject source && !IsInsideButton(source)
+            && (source as FrameworkElement)?.DataContext is BrowserTab tab)
             DragDrop.DoDragDrop(TabStrip, tab, DragDropEffects.Move);
+    }
+
+    private static bool IsInsideButton(DependencyObject element)
+    {
+        for (var current = element; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is Button) return true;
+            if (current is ListBoxItem) return false;
+        }
+        return false;
     }
 
     private void TabStrip_Drop(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(typeof(BrowserTab)) is not BrowserTab dragged) return;
         var target = (e.OriginalSource as FrameworkElement)?.DataContext as BrowserTab;
+        if (target != null && target.IsPinned != dragged.IsPinned) return; // pinned tabs stay in their own block
         var from = Tabs.Tabs.IndexOf(dragged);
         var to = target == null ? Tabs.Tabs.Count - 1 : Tabs.Tabs.IndexOf(target);
         if (from >= 0 && to >= 0 && from != to) Tabs.Tabs.Move(from, to);
@@ -499,11 +599,70 @@ public partial class MainWindow : Window, IBrowserHost
 
     private void AddRailItem(SidebarItem item, FrameworkElement? cachedPanel = null)
     {
-        var button = new Button { Style = (Style)FindResource("RailButton"), Content = item.Glyph, ToolTip = item.Tooltip };
+        var button = new Button { Style = (Style)FindResource("RailButton"), ToolTip = item.Tooltip };
         button.Click += (_, _) => ToggleSidePanel(item.Id);
         RailItems.Children.Add(button);
         _sidebar[item.Id] = new SidebarEntry(item, button) { Panel = cachedPanel };
         if (_openPanelId == item.Id) button.Tag = "active";
+        UpdateRailButtonContent(item.Id);
+    }
+
+    // Badge state lives outside SidebarEntry so it survives RefreshSidebar and can be set before the item exists.
+    private readonly Dictionary<string, (string? Badge, double? Progress)> _railBadges = new();
+
+    public void SetRailBadge(string id, string? badge, double? progress)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => SetRailBadge(id, badge, progress));
+            return;
+        }
+        if (badge is { Length: > 3 }) badge = badge[..3];
+        if (progress is { } p) progress = double.IsFinite(p) ? Math.Clamp(p, 0, 1) : null;
+        if (string.IsNullOrEmpty(badge) && progress == null) _railBadges.Remove(id);
+        else _railBadges[id] = (string.IsNullOrEmpty(badge) ? null : badge, progress);
+        UpdateRailButtonContent(id);
+    }
+
+    /// <summary>Glyph plus optional corner badge and bottom progress bar, all inside the 38px icon square.</summary>
+    private void UpdateRailButtonContent(string id)
+    {
+        if (!_sidebar.TryGetValue(id, out var entry)) return;
+        var glyph = entry.Item.Glyph;
+        if (!_railBadges.TryGetValue(id, out var state))
+        {
+            entry.Button.Content = glyph;
+            return;
+        }
+
+        var grid = new Grid { Width = 38, Height = 38 };
+        grid.Children.Add(new TextBlock { Text = glyph, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        if (state.Badge != null)
+        {
+            var badge = new Border
+            {
+                MinWidth = 15, Height = 15, CornerRadius = new CornerRadius(7.5), Padding = new Thickness(3, 0, 3, 0),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 1, 0),
+                Child = new TextBlock
+                {
+                    Text = state.Badge, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+                    FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            badge.SetResourceReference(Border.BackgroundProperty, "Ember.Accent");
+            grid.Children.Add(badge);
+        }
+        if (state.Progress is { } progress)
+        {
+            var track = new Border { Height = 3, Width = 26, CornerRadius = new CornerRadius(1.5), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) };
+            track.SetResourceReference(Border.BackgroundProperty, "Ember.Border");
+            var fill = new Border { Width = 26 * progress, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left };
+            fill.SetResourceReference(Border.BackgroundProperty, "Ember.Accent");
+            track.Child = fill;
+            grid.Children.Add(track);
+        }
+        entry.Button.Content = grid;
     }
 
     public void RefreshSidebar()
@@ -636,6 +795,7 @@ public partial class MainWindow : Window, IBrowserHost
         switch (key)
         {
             case Key.T when ctrl && shift: Tabs.ReopenClosed(); break;
+            case Key.N when ctrl && shift: OpenPrivateWindow(); break;
             case Key.T when ctrl: _ = Tabs.OpenAsync(null); break;
             case Key.W or Key.F4 when ctrl: if (tab != null) Tabs.Close(tab); break;
             case Key.L when ctrl: FocusAddressBar(); break;
@@ -653,7 +813,8 @@ public partial class MainWindow : Window, IBrowserHost
             case Key.D when ctrl: ToggleBookmark(); break;
             case Key.H when ctrl: ToggleSidePanel("history"); break;
             case Key.O when ctrl && shift: ToggleSidePanel("bookmarks"); break;
-            case Key.J when ctrl: tab?.Core?.OpenDefaultDownloadDialog(); break;
+            case Key.J when ctrl: ShowDownloads(); break;
+            case Key.F when ctrl: FindInPage(); break;
             case Key.Escape when shift: tab?.Core?.OpenTaskManagerWindow(); break;
             case Key.F11: SetFullscreen(!_isFullscreen); break;
             case Key.Escape when _isFullscreen && tab?.Core?.ContainsFullScreenElement != true: SetFullscreen(false); break;
@@ -662,18 +823,40 @@ public partial class MainWindow : Window, IBrowserHost
         e.Handled = true;
     }
 
+    private static void OpenPrivateWindow() => ((App)Application.Current).OpenWindow(isPrivate: true);
+
+    /// <summary>Private windows get a purple logo and a "Private" badge so they're never mistaken for normal ones.</summary>
+    private void ApplyPrivateLook()
+    {
+        var purple = new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6));
+        Logo.Background = purple;
+        Logo.ToolTip = "Private window: no history, cookies or cache are kept after it closes";
+        PrivateBadge.Background = purple;
+        PrivateBadge.Visibility = Visibility.Visible;
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (Tabs != null)
+        // Downloads run inside this window's WebViews, so closing it cancels them.
+        if (Tabs?.HasKeptAliveTabs == true &&
+            MessageBox.Show(this, "Downloads are still in progress. Closing this window will cancel them.\n\nClose anyway?",
+                "Ember", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
         {
-            Settings.SavedTabs = Tabs.Tabs
-                .Select(t => t.PendingUrl ?? t.Url)
-                .Where(u => !string.IsNullOrEmpty(u) && !BrowserTab.IsNewTab(u))
+            e.Cancel = true;
+            return;
+        }
+        if (Tabs != null && !IsPrivate)
+        {
+            // Pinned tabs are first in the strip, so they're first in the saved list.
+            var saved = Tabs.Tabs
+                .Select(t => (Url: t.PendingUrl ?? t.Url, t.IsPinned))
+                .Where(t => !string.IsNullOrEmpty(t.Url) && !BrowserTab.IsNewTab(t.Url))
                 .ToList();
+            Settings.SavedTabs = saved.Select(t => t.Url).ToList();
+            Settings.SavedPinnedCount = saved.Count(t => t.IsPinned);
         }
         Settings.Save();
         History.Flush();
         Gx?.Monitor.Stop();
-        _cpuLimiter.Dispose();
     }
 }

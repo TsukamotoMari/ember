@@ -8,6 +8,13 @@ namespace Ember.Core;
 public interface IBrowserHost
 {
     Window Window { get; }
+
+    /// <summary>
+    /// True for private windows: their tabs keep no cookies, cache or history after the window closes.
+    /// Features must not persist anything they learn in a private window (downloads list, history,
+    /// recent items). Each window has its own host; FeatureRegistry.Initialize runs once per window.
+    /// </summary>
+    bool IsPrivate { get; }
     CoreWebView2Environment WebEnvironment { get; }
     EmberSettings Settings { get; }
     TabManager Tabs { get; }
@@ -27,6 +34,12 @@ public interface IBrowserHost
     /// <summary>Re-query FeatureRegistry.GetSidebarItems and rebuild the feature rail buttons.
     /// Panels for surviving ids are kept; removed panels are closed and disposed if IDisposable.</summary>
     void RefreshSidebar();
+
+    /// <summary>
+    /// Decorate a rail button: <paramref name="badge"/> is 1-3 chars in an accent pill (null = none), <paramref name="progress"/>
+    /// draws a thin bar, 0..1 (null = none). Survives RefreshSidebar; may be set before the item exists. Any thread.
+    /// </summary>
+    void SetRailBadge(string id, string? badge, double? progress);
 
     /// <summary>Repaint toolbar state (shield, star, security icon) after settings/theme changes.</summary>
     void RefreshChrome();

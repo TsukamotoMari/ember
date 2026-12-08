@@ -86,6 +86,7 @@
                 <ListBoxItem>Sidebar apps</ListBoxItem>
                 <ListBoxItem>AI</ListBoxItem>
                 <ListBoxItem>Extensions</ListBoxItem>
+                <ListBoxItem>Site permissions</ListBoxItem>
                 <ListBoxItem>Import</ListBoxItem>
                 <ListBoxItem>Clear browsing data</ListBoxItem>
             </ListBox>
@@ -110,6 +111,43 @@
                     <TextBlock Style="{StaticResource SectionHeader}" Text="BROWSING"/>
                     <CheckBox x:Name="RestoreToggle" Style="{StaticResource Row}" Content="Reopen my tabs on startup"/>
                     <CheckBox x:Name="AdBlockToggle" Style="{StaticResource Row}" Content="Block ads and trackers"/>
+
+                    <TextBlock Style="{StaticResource SectionHeader}" Text="DEFAULT BROWSER"/>
+                    <TextBlock x:Name="DefaultStatus" Margin="0,0,0,8"/>
+                    <Button x:Name="MakeDefault" Style="{StaticResource AccentButton}" Content="Make Ember my default browser"
+                            HorizontalAlignment="Left" Click="MakeDefault_Click"/>
+                    <TextBlock x:Name="DefaultHint" Style="{StaticResource Hint}"
+                               Text="Windows asks you to confirm the choice on its own Default apps page."/>
+
+                    <TextBlock Style="{StaticResource SectionHeader}" Text="PANIC BUTTON"/>
+                    <CheckBox x:Name="PanicToggle" Style="{StaticResource Row}" Content="Hide everything with one key"/>
+                    <StackPanel x:Name="PanicOptions">
+                        <StackPanel Orientation="Horizontal" Margin="0,6">
+                            <TextBlock Text="Key" Width="80" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="PanicKeyBox" AutomationProperties.Name="Panic key" Width="90"/>
+                        </StackPanel>
+                        <DockPanel Margin="0,4,0,0">
+                            <TextBlock Text="Show page" Width="80" VerticalAlignment="Center"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Save page" Margin="8,0,0,0"
+                                    Click="SavePanicUrl_Click"/>
+                            <TextBox x:Name="PanicUrl" AutomationProperties.Name="Safe page address" Style="{StaticResource EmberTextBox}"/>
+                        </DockPanel>
+                        <TextBlock x:Name="PanicHint" Style="{StaticResource Hint}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Site permissions -->
+                <StackPanel Tag="Site permissions">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Site permissions"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Choices you've made when sites asked for your camera, location, notifications and so on. Ask means the site has to ask again."/>
+                    <StackPanel x:Name="PermissionList"/>
+                    <TextBlock x:Name="PermissionStatus" Style="{StaticResource Hint}"/>
+                </StackPanel>
+
+                <!-- Shown instead of pages that would read or change saved data from a private window. -->
+                <StackPanel Tag="Private">
+                    <TextBlock x:Name="PrivateTitle" Style="{StaticResource PageTitle}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Not available in a private window. Open settings from a regular window."/>
                 </StackPanel>
 
                 <!-- Appearance -->

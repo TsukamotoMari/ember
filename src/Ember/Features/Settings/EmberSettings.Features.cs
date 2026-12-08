@@ -31,6 +31,12 @@ public partial class EmberSettings
     /// <summary>True: save imported tabs as a bookmark folder. False: open them as unloaded tabs.</summary>
     public bool ImportTabsAsBookmarks { get; set; }
 
+    // Panic button
+    public bool PanicEnabled { get; set; } = true;
+    public string PanicKey { get; set; } = "F9";
+    /// <summary>When set, the panic button shows this page instead of minimizing.</summary>
+    public string PanicSafeUrl { get; set; } = "";
+
     // AI assistant
     public string AiModel { get; set; } = "claude-sonnet-5-5";
     /// <summary>Anthropic API key encrypted with DPAPI for the current Windows user (base64). Never plaintext.</summary>

@@ -36,10 +36,20 @@ public partial class SettingsWindow : Window
     /// Null keeps the current page.</param>
     public static void Open(IBrowserHost host, string? page = null)
     {
+        // The window is tied to the browser window it was opened from.
+        if (_open != null && _open._host != host)
+        {
+            page ??= (_open.Nav.SelectedItem as ListBoxItem)?.Content as string;
+            _open.Close();
+        }
         if (_open == null)
         {
             _open = new SettingsWindow(host) { Owner = host.Window };
-            _open.Closed += (_, _) => _open = null;
+            var opened = _open;
+            opened.Closed += (_, _) =>
+            {
+                if (_open == opened) _open = null;
+            };
             _open.Show();
         }
         if (page != null) _open.Select(page);
@@ -66,6 +76,9 @@ public partial class SettingsWindow : Window
         LoadSidebarApps();
         LoadAi();
         LoadImport();
+        LoadDefaultBrowser();
+        LoadPanic();
+        Panic.PanicButton.Attach(this, host);
         Nav.SelectedIndex = 0;
         _loading = false;
 
@@ -87,11 +100,17 @@ public partial class SettingsWindow : Window
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (Nav.SelectedItem is not ListBoxItem { Content: string name }) return;
+        if (_host.IsPrivate && name is "Extensions" or "Site permissions" or "Import" or "Clear browsing data")
+        {
+            PrivateTitle.Text = name;
+            name = "Private";
+        }
         foreach (FrameworkElement page in Pages.Children)
             page.Visibility = (string)page.Tag == name ? Visibility.Visible : Visibility.Collapsed;
         Scroller.ScrollToTop();
         if (name == "Extensions") _ = LoadExtensionsAsync();
         if (name == "Import") DetectImportSources();
+        if (name == "Site permissions") _ = LoadPermissionsAsync();
     }
 
     /// <summary>Wires a switch to a setting.</summary>
@@ -131,9 +150,9 @@ public partial class SettingsWindow : Window
         // The shield button can change this too, so read the live value.
         Bind(AdBlockToggle, _host.AdBlocker.Enabled, on =>
         {
-            _host.AdBlocker.Enabled = on;
+            foreach (var host in FeatureHosts.All) host.AdBlocker.Enabled = on;
             _settings.AdBlockEnabled = on;
-            _host.RefreshChrome();
+            FeatureHosts.RefreshChrome();
         });
         Activated += (_, _) => AdBlockToggle.IsChecked = _host.AdBlocker.Enabled;
     }
@@ -220,7 +239,7 @@ public partial class SettingsWindow : Window
         ThemeService.ApplyAndSave(_settings, hex);
         HexBox.Text = ThemeService.CurrentHex;
         MarkSwatch();
-        _host.RefreshChrome();
+        FeatureHosts.RefreshChrome();
     }
 
     private void MarkSwatch()
@@ -281,7 +300,7 @@ public partial class SettingsWindow : Window
         Bind(TypingToggle, _settings.TypingSoundsEnabled, on =>
         {
             _settings.TypingSoundsEnabled = on;
-            SoundService.RefreshTypingScripts(_host);
+            SoundService.RefreshTypingScripts();
         });
         VolumeSlider.Value = _settings.SoundVolume;
         VolumeLabel.Text = $"{VolumeSlider.Value:0}%";
@@ -331,7 +350,7 @@ public partial class SettingsWindow : Window
             {
                 _settings.SidebarApps.Remove(app.Id);
                 if (on) _settings.SidebarApps.Add(app.Id);
-                _host.RefreshSidebar();
+                FeatureHosts.RefreshSidebars();
             });
             AppList.Children.Add(box);
         }
@@ -520,6 +539,9 @@ public partial class SettingsWindow : Window
         {
             if (span is { } range) await profile.ClearBrowsingDataAsync(kinds, DateTime.Now - range, DateTime.Now);
             else await profile.ClearBrowsingDataAsync(kinds);
+
+            if (ClearDownloads.IsChecked == true)
+                Downloads.DownloadStore.For(_host).ClearFinished(span is { } age ? DateTime.UtcNow - age : null);
 
             if (history)
             {

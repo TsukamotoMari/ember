@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -17,14 +18,23 @@ public sealed class TabManager
     private readonly Panel _host;
     private readonly CoreWebView2Environment _env;
     private readonly Stack<string> _recentlyClosed = new();
+    private readonly bool _isPrivate;
 
-    public TabManager(Panel host, CoreWebView2Environment env)
+    /// <summary>Closed tabs whose view is kept alive (e.g. by a running download) until their last handle goes.</summary>
+    private readonly HashSet<BrowserTab> _lingering = new();
+
+    /// <param name="isPrivate">InPrivate tabs: cookies, cache and storage live in memory and vanish with the last private tab.</param>
+    public TabManager(Panel host, CoreWebView2Environment env, bool isPrivate = false)
     {
         _host = host;
         _env = env;
+        _isPrivate = isPrivate;
     }
 
     public ObservableCollection<BrowserTab> Tabs { get; } = new();
+
+    /// <summary>True if any tab, open or already closed, is kept alive (e.g. a download is running).</summary>
+    public bool HasKeptAliveTabs => _lingering.Count > 0 || Tabs.Any(t => t.IsKeptAlive);
     public BrowserTab? Active { get; private set; }
 
     public event EventHandler<BrowserTab>? ActiveChanged;
@@ -45,16 +55,17 @@ public sealed class TabManager
     }
 
     /// <summary>Adds a tab that only loads when first activated (session restore, imported tabs).</summary>
-    public BrowserTab AddUnloaded(string url, string? title = null)
+    public BrowserTab AddUnloaded(string url, string? title = null, bool pinned = false)
     {
         if (string.IsNullOrWhiteSpace(title)) title = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
-        var tab = new BrowserTab { PendingUrl = url, Url = url, Title = title, IsDiscarded = true };
-        Tabs.Add(tab);
+        var tab = new BrowserTab { PendingUrl = url, Url = url, Title = title, IsDiscarded = true, IsPinned = pinned };
+        Insert(tab, -1);
         return tab;
     }
 
     private void Insert(BrowserTab tab, int index)
     {
+        tab.KeepAliveReleased += OnKeepAliveReleased;
         if (index < 0 || index > Tabs.Count) Tabs.Add(tab);
         else Tabs.Insert(index, tab);
     }
@@ -104,13 +115,47 @@ public sealed class TabManager
 
         if (!string.IsNullOrEmpty(tab.Url) && !tab.IsNewTabPage) _recentlyClosed.Push(tab.Url);
         Tabs.RemoveAt(index);
-        DisposeView(tab);
+        if (tab.IsKeptAlive && tab.View is { } view)
+        {
+            // A download is still writing through this view: disposing it would orphan the download.
+            view.Visibility = Visibility.Hidden;
+            if (tab.Core is { } core) core.IsMuted = true;
+            _lingering.Add(tab);
+        }
+        else DisposeView(tab);
         TabClosed?.Invoke(this, tab);
 
         if (Active != tab) return;
         Active = null;
         if (Tabs.Count == 0) _ = OpenAsync(null);
         else Activate(Tabs[Math.Min(index, Tabs.Count - 1)]);
+    }
+
+    public void SetPinned(BrowserTab tab, bool pinned)
+    {
+        var from = Tabs.IndexOf(tab);
+        if (from < 0 || tab.IsPinned == pinned) return;
+        tab.IsPinned = pinned;
+        // Pinned tabs form a block at the start. Either way the tab lands on that block's edge:
+        // pinning appends it to the block, unpinning makes it the first unpinned tab.
+        var to = Math.Min(Tabs.Count(t => t.IsPinned && t != tab), Tabs.Count - 1);
+        if (to != from) Tabs.Move(from, to);
+    }
+
+    public Task<BrowserTab> DuplicateAsync(BrowserTab tab) =>
+        OpenAsync(tab.PendingUrl ?? tab.Url, activate: true, index: Tabs.IndexOf(tab) + 1);
+
+    /// <summary>Closes every unpinned tab except <paramref name="keep"/>.</summary>
+    public void CloseOthers(BrowserTab keep)
+    {
+        foreach (var tab in Tabs.Where(t => t != keep && !t.IsPinned).ToList()) Close(tab);
+        Activate(keep);
+    }
+
+    public void CloseToTheRight(BrowserTab tab)
+    {
+        var index = Tabs.IndexOf(tab);
+        foreach (var t in Tabs.Skip(index + 1).Where(t => !t.IsPinned).ToList()) Close(t);
     }
 
     public void ReopenClosed()
@@ -121,7 +166,7 @@ public sealed class TabManager
     /// <summary>Suspend a background tab: timers and animations stop, memory can be reclaimed.</summary>
     public async Task<bool> SleepAsync(BrowserTab tab)
     {
-        if (tab == Active || tab.IsSleeping || tab.Core is not { } core || core.IsDocumentPlayingAudio) return false;
+        if (tab == Active || tab.IsSleeping || tab.IsKeptAlive || tab.Core is not { } core || core.IsDocumentPlayingAudio) return false;
         try
         {
             core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
@@ -148,7 +193,7 @@ public sealed class TabManager
     /// <summary>Fully unload a background tab. It reloads its last URL when activated again.</summary>
     public void Discard(BrowserTab tab)
     {
-        if (tab == Active || tab.View == null || tab.CreationTask is { IsCompleted: false }) return;
+        if (tab == Active || tab.View == null || tab.IsKeptAlive || tab.CreationTask is { IsCompleted: false }) return;
         tab.PendingUrl = tab.Url;
         DisposeView(tab);
         tab.IsSleeping = false;
@@ -168,6 +213,34 @@ public sealed class TabManager
         tab.CreationTask = null;
     }
 
+    private void OnKeepAliveReleased(BrowserTab tab)
+    {
+        if (!_host.Dispatcher.CheckAccess())
+        {
+            _host.Dispatcher.BeginInvoke(() => OnKeepAliveReleased(tab));
+            return;
+        }
+        // A new handle may have been taken between the release and this dispatch.
+        if (tab.IsKeptAlive || !_lingering.Remove(tab)) return;
+        DisposeView(tab);
+    }
+
+    /// <summary>
+    /// A tab opened only to download (target=_blank link or popup) would otherwise sit there as a blank tab
+    /// showing the file URL. Close it after the download handlers have run; a feature holding a keep-alive
+    /// handle keeps the view (and the download) going in the background.
+    /// </summary>
+    private void OnDownloadStarting(BrowserTab tab, CoreWebView2 core, CoreWebView2DownloadStartingEventArgs e)
+    {
+        if (core.CanGoBack) return;
+        var source = core.Source;
+        if (source != "about:blank" && source != e.DownloadOperation.Uri) return;
+        _host.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (Tabs.Contains(tab) && tab.Core == core && !core.CanGoBack) Close(tab);
+        });
+    }
+
     private Task EnsureViewAsync(BrowserTab tab) => tab.CreationTask ??= CreateViewAsync(tab, navigate: true);
 
     private async Task CreateViewAsync(BrowserTab tab, bool navigate)
@@ -180,7 +253,9 @@ public sealed class TabManager
         tab.View = view;
         _host.Children.Add(view);
 
-        await view.EnsureCoreWebView2Async(_env);
+        var options = _env.CreateCoreWebView2ControllerOptions();
+        options.IsInPrivateModeEnabled = _isPrivate;
+        await view.EnsureCoreWebView2Async(_env, options);
 
         // The tab may have been closed while the WebView was initializing.
         if (!Tabs.Contains(tab) || tab.View != view) return;
@@ -207,10 +282,13 @@ public sealed class TabManager
         core.IsDocumentPlayingAudioChanged += (_, _) => tab.IsAudible = core.IsDocumentPlayingAudio;
         core.IsMutedChanged += (_, _) => tab.IsMuted = core.IsMuted;
         core.NewWindowRequested += (_, e) => OnNewWindowRequested(tab, e);
+        WebViewFixes.DetachHostWindowClose(view); // else window.close() in a popup closes the whole Ember window
         core.WindowCloseRequested += (_, _) => Close(tab);
+        core.DownloadStarting += (_, e) => OnDownloadStarting(tab, core, e);
         core.ContainsFullScreenElementChanged += (_, _) => FullScreenChanged?.Invoke(this, tab);
         core.ProcessFailed += (_, e) =>
         {
+            Log.Warn($"WebView2 process failed: {e.ProcessFailedKind} ({e.Reason}, exit {e.ExitCode})");
             if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited
                 or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
             {

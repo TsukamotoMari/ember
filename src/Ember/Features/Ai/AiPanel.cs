@@ -37,9 +37,19 @@ public sealed class AiPanel : Grid, ISidePanelLifecycle
         _host = host;
         _view = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 14, 14, 18) };
         Children.Add(_view);
-        ApiKeyStore.Changed += (_, _) => PostState();
-        ThemeService.Changed += (_, _) => PostState();
+        ApiKeyStore.Changed += OnStateChanged;
+        ThemeService.Changed += OnStateChanged;
+        host.Window.Closed += (_, _) =>
+        {
+            // The static events would otherwise keep a closed window's panel alive.
+            ApiKeyStore.Changed -= OnStateChanged;
+            ThemeService.Changed -= OnStateChanged;
+            _active?.Cancel();
+            _view.Dispose();
+        };
     }
+
+    private void OnStateChanged(object? sender, EventArgs e) => PostState();
 
     public void OnShown()
     {
@@ -58,6 +68,7 @@ public sealed class AiPanel : Grid, ISidePanelLifecycle
         try
         {
             await _view.EnsureCoreWebView2Async(_host.WebEnvironment);
+            WebViewFixes.DetachHostWindowClose(_view);
             var core = _view.CoreWebView2;
             var navigated = false;
             core.NavigationStarting += (_, e) =>
