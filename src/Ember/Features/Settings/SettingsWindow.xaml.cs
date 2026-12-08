@@ -277,6 +277,8 @@ public partial class SettingsWindow : Window
     {
         var dialog = new OpenFileDialog { Filter = WallpaperStore.FileFilter, Title = "Choose a wallpaper" };
         if (dialog.ShowDialog(this) != true) return;
+        ChooseWallpaper.IsEnabled = false;
+        WallpaperStatus.Text = "Copying…";
         try
         {
             await WallpaperStore.SetAsync(_settings, dialog.FileName);
@@ -284,7 +286,11 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            WallpaperStatus.Text = "Couldn't use that image: " + ex.Message;
+            WallpaperStatus.Text = "Couldn't use that file. " + ex.Message;
+        }
+        finally
+        {
+            ChooseWallpaper.IsEnabled = true;
         }
     }
 
@@ -298,7 +304,9 @@ public partial class SettingsWindow : Window
     {
         var has = WallpaperStore.UrlFor(_settings) != null;
         RemoveWallpaper.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
-        WallpaperStatus.Text = has ? "Your image is shown on the new tab page." : "No wallpaper set.";
+        WallpaperStatus.Text = !has ? "No wallpaper set. Videos can be MP4 or WebM, up to 200 MB."
+            : WallpaperStore.IsVideo(_settings.WallpaperFile) ? "Your video plays on the new tab page, muted and looped."
+            : "Your image is shown on the new tab page.";
     }
 
     // ----- Sounds -------------------------------------------------------------------------------

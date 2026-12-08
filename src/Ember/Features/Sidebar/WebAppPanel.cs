@@ -113,6 +113,7 @@ public sealed class WebAppPanel : Grid, ISidePanelLifecycle, IDisposable
             var core = view.CoreWebView2;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(CaptureProbe);
             core.NewWindowRequested += OnNewWindowRequested;
+            SidebarAdBlock.Attach(_host, core, _app.Url);
             Downloads.DownloadStore.Attach(_host, core);
             core.IsDocumentPlayingAudioChanged += (_, _) =>
             {

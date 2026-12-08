@@ -21,13 +21,13 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
   (F9 by default: mutes every tab and minimizes, optionally switching to a safe page; Shift+F9 unmutes).
 - **GX Control** (rail icon): live RAM/CPU readout, RAM limiter (sleeps then unloads background tabs),
   CPU limiter (Windows job-object hard cap), network limiter, idle tab sleeping, Hot Tabs Killer.
-- **Ad & tracker blocker**: EasyList + EasyPrivacy + Peter Lowe domain rules, auto-refreshed weekly.
+- **Ad & tracker blocker**: EasyList + EasyPrivacy + Peter Lowe domain rules, auto-refreshed weekly. Covers tabs and sidebar apps.
 - **History, bookmarks, address-bar suggestions**, fullscreen video, downloads, print, dev tools.
 - **Import** bookmarks (incl. Opera GX speed dials) and history from Opera GX, Opera, Edge, Chrome, Brave,
   Vivaldi and Firefox: menu > *Import from another browser...*. Works while the other browser is open.
   Open tabs can come along too, as unloaded tabs (up to 50; extras go to a bookmark folder) or as a bookmark folder.
   Chromium browsers lock their live session, so while one is running you get its previous session's tabs.
-- Sidebar apps, themes, sounds, wallpapers, gaming news/deals new tab page, Claude AI assistant,
+- Sidebar apps, themes, sounds, image or looping video wallpapers, gaming news/deals new tab page, Claude AI assistant,
   Chrome extensions (load unpacked): see `src/Ember/Features`.
 
 ## Keyboard shortcuts

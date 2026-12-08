@@ -95,6 +95,7 @@ public static class NewTabBridge
             type = "page",
             accent = ThemeService.CurrentHex,
             wallpaper = WallpaperStore.UrlFor(s),
+            wallpaperIsVideo = WallpaperStore.IsVideo(s.WallpaperFile),
             dim = Math.Clamp(s.WallpaperDimPercent, 0, 90) / 100.0,
             searchName = SearchName(s.SearchUrl),
             show = new { dial = s.NewTabShowSpeedDial, news = s.NewTabShowNews, deals = s.NewTabShowDeals, free = s.NewTabShowFreeGames },

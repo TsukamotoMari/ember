@@ -168,7 +168,8 @@
                     </StackPanel>
                     <TextBlock Style="{StaticResource SectionHeader}" Text="NEW TAB WALLPAPER"/>
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource AccentButton}" Content="Choose image…" Click="ChooseWallpaper_Click"/>
+                        <Button x:Name="ChooseWallpaper" Style="{StaticResource AccentButton}" Content="Choose image or video…"
+                                Click="ChooseWallpaper_Click"/>
                         <Button x:Name="RemoveWallpaper" Style="{StaticResource GhostButton}" Content="Remove" Margin="8,0,0,0"
                                 Click="RemoveWallpaper_Click"/>
                     </StackPanel>
@@ -331,6 +332,12 @@
                         <StackPanel>
                             <TextBlock Text="Downloads list"/>
                             <TextBlock x:Name="DownloadsDetail" Style="{StaticResource Detail}"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="ClearClosedTabs" Style="{StaticResource Row}" AutomationProperties.Name="Recently closed tabs">
+                        <StackPanel>
+                            <TextBlock Text="Recently closed tabs"/>
+                            <TextBlock Style="{StaticResource Detail}" Text="The Ctrl+Shift+T list, whatever the time range"/>
                         </StackPanel>
                     </CheckBox>
                     <CheckBox x:Name="ClearAutofill" Style="{StaticResource Row}" AutomationProperties.Name="Saved passwords and autofill">

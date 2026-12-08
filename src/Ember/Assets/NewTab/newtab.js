@@ -108,12 +108,53 @@ function placeholders() {
   }
 }
 
+// A video wallpaper plays only while the page is visible; with reduced motion it stays on its first frame.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let video = null;
+
+function syncVideo() {
+  if (!video) return;
+  if (reducedMotion.matches) {
+    video.pause();
+    if (video.currentTime) video.currentTime = 0;
+  } else if (document.hidden) video.pause();
+  else video.play().catch(() => {});
+}
+document.addEventListener('visibilitychange', syncVideo);
+reducedMotion.addEventListener('change', syncVideo);
+
+function setWallpaper(url, isVideo) {
+  const layer = $('wallpaper');
+  layer.style.backgroundImage = url && !isVideo ? `url("${url}")` : '';
+  document.body.classList.toggle('has-wallpaper', !!url);
+  const source = url && isVideo ? url : '';
+  if (video && video.getAttribute('src') === source) return; // keep playing across setting changes
+  video = null;
+  layer.replaceChildren();
+  if (!source) return;
+  const next = el('video');
+  next.muted = true;
+  next.loop = true;
+  next.playsInline = true;
+  next.disablePictureInPicture = true;
+  next.preload = 'auto';
+  next.addEventListener('error', () => {
+    // Unreadable file or unsupported codec: fall back to the default background.
+    if (video !== next) return;
+    next.remove();
+    document.body.classList.remove('has-wallpaper');
+  });
+  next.src = source;
+  video = next;
+  layer.append(next);
+  syncVideo();
+}
+
 function renderPage(page) {
   const root = document.documentElement.style;
   root.setProperty('--accent', page.accent);
   root.setProperty('--dim', page.dim);
-  $('wallpaper').style.backgroundImage = page.wallpaper ? `url("${page.wallpaper}")` : '';
-  document.body.classList.toggle('has-wallpaper', !!page.wallpaper);
+  setWallpaper(page.wallpaper, page.wallpaperIsVideo);
   $('query').placeholder = `Search ${page.searchName} or enter address`;
   $('dial').hidden = !page.show.dial;
   renderDials(page.dials);

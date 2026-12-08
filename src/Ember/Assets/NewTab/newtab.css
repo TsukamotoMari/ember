@@ -16,6 +16,7 @@ html { background: var(--bg); }
 
 #wallpaper, #shade { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 #wallpaper { background-size: cover; background-position: center; }
+#wallpaper video { width: 100%; height: 100%; object-fit: cover; }
 /* Without a wallpaper: a low ember glow rising from the bottom edge. */
 #shade {
   background:

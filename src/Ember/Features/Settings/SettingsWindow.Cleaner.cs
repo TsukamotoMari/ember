@@ -31,9 +31,11 @@ public partial class SettingsWindow
         if (ClearCookies.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.AllDomStorage;
         if (downloads) kinds |= CoreWebView2BrowsingDataKinds.DownloadHistory;
         if (ClearAutofill.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.GeneralAutofill | CoreWebView2BrowsingDataKinds.PasswordAutosave;
+        var closedTabs = ClearClosedTabs.IsChecked == true;
         if (kinds == 0)
         {
-            ClearStatus.Text = "Nothing selected.";
+            if (closedTabs) ForgetClosedTabs();
+            ClearStatus.Text = closedTabs ? "Done." : "Nothing selected.";
             return;
         }
         if (Profile is not { } profile)
@@ -59,6 +61,7 @@ public partial class SettingsWindow
 
             if (downloads) DownloadStore.For(_host).ClearFinished(span is { } age ? DateTime.UtcNow - age : null);
             if (history) ClearEmberHistory(span);
+            if (closedTabs) ForgetClosedTabs();
 
             var after = await Task.Run(ProfileUsage.Measure);
             var freed = before.Cache + before.SiteData - after.Cache - after.SiteData;
@@ -73,6 +76,12 @@ public partial class SettingsWindow
         {
             ClearButton.IsEnabled = true;
         }
+    }
+
+    /// <summary>The Ctrl+Shift+T list of every window. It has no timestamps, so the time range doesn't apply.</summary>
+    private static void ForgetClosedTabs()
+    {
+        foreach (var host in FeatureHosts.All) host.Tabs.ClearRecentlyClosed();
     }
 
     private void ClearEmberHistory(TimeSpan? span)

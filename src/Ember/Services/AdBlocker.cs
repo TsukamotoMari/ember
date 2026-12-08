@@ -48,9 +48,16 @@ public sealed class AdBlocker
     public int RuleCount => _block.Count;
     public long TotalBlocked { get; private set; }
 
-    public void Attach(BrowserTab tab, CoreWebView2Environment env)
+    public void Attach(BrowserTab tab, CoreWebView2Environment env) =>
+        Attach(tab.Core!, env, () => tab.Url, () => tab.BlockedCount++);
+
+    /// <summary>
+    /// Blocks ad/tracker requests in any WebView (tabs, sidebar apps). <paramref name="pageUrl"/> is the page
+    /// requests are judged against (same-site requests are never blocked); <paramref name="onBlocked"/> runs per block.
+    /// Call before the first navigation.
+    /// </summary>
+    public void Attach(CoreWebView2 core, CoreWebView2Environment env, Func<string?> pageUrl, Action? onBlocked = null)
     {
-        var core = tab.Core!;
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All,
             CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += (_, e) =>
@@ -59,11 +66,11 @@ public sealed class AdBlocker
             if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)
                 || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return;
 
-            Uri.TryCreate(tab.Url, UriKind.Absolute, out var page);
+            Uri.TryCreate(pageUrl(), UriKind.Absolute, out var page);
             if (!IsBlocked(uri.Host, page?.Host)) return;
 
             e.Response = env.CreateWebResourceResponse(null, 403, "Blocked by Ember", "");
-            tab.BlockedCount++;
+            onBlocked?.Invoke();
             TotalBlocked++;
         };
     }
