@@ -103,3 +103,22 @@ public class UpdaterTests
         Assert.True(Updater.IsDue(now.AddHours(-25), now));
     }
 }
+
+/// <summary>Hits the real GitHub API, so it only runs with EMBER_NETWORK_TESTS=1.</summary>
+public class UpdaterLiveTests
+{
+    [Fact]
+    public async Task Real_release_list_yields_a_trusted_installer_for_an_older_alpha()
+    {
+        if (Environment.GetEnvironmentVariable("EMBER_NETWORK_TESTS") != "1") return;
+        using var http = new System.Net.Http.HttpClient();
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Ember-Updater-Tests");
+        var json = await http.GetStringAsync($"https://api.github.com/repos/{Ember.Core.InstallInfo.GitHubRepo}/releases?per_page=20");
+
+        var update = Updater.SelectUpdate(json, Ember.Core.InstallInfo.GitHubRepo, Updater.ParseVersion("0.9.0-alpha")!);
+
+        Assert.NotNull(update);
+        Assert.Equal(64, update!.Sha256.Length);
+        Assert.StartsWith($"https://github.com/{Ember.Core.InstallInfo.GitHubRepo}/releases/download/", update.DownloadUrl);
+    }
+}
