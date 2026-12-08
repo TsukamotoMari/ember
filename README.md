@@ -51,6 +51,12 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
 - Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
 - .NET 10 Desktop Runtime (to run) / .NET 10 SDK (to build)
 
+## Install
+Run `Ember-Setup.exe` (build it with `powershell -ExecutionPolicy Bypass -File tools/build-setup.ps1`; output in `dist/`).
+It installs for your account only, no admin, to `%LOCALAPPDATA%\Programs\Ember`, adds a Start menu shortcut and an
+*Apps & features* entry. Running a newer setup updates in place and keeps your data. Uninstall from *Apps & features*;
+it asks before deleting browsing data. If the .NET 10 Desktop Runtime is missing, Windows offers to download it.
+
 ## Build & run
 ```sh
 dotnet build src/Ember

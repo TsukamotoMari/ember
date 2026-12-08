@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Ember/Ember.csproj" />
+    <Project Path="src/Ember.Setup/Ember.Setup.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ember.Tests/Ember.Tests.csproj" />

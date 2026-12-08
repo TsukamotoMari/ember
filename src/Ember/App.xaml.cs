@@ -29,6 +29,14 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // From Apps & features. Runs before the single-instance handoff so it isn't forwarded to a running Ember.
+        if (e.Args.Contains(InstallInfo.UninstallFlag, StringComparer.OrdinalIgnoreCase))
+        {
+            Uninstaller.Run();
+            Shutdown();
+            return;
+        }
+
         // A second launch (e.g. a link clicked in another app) is handed to the running Ember.
         _instance = SingleInstance.TryAcquire(e.Args);
         if (_instance == null)

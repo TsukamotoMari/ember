@@ -4,3 +4,4 @@ obj/
 .git-worktrees/
 *.user
 .vs/
+dist/

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Per-user installer. Build it with tools/build-setup.ps1, which publishes Ember and passes the zip
+    in as EmberPayload. Framework-dependent on purpose: if the .NET 10 Desktop Runtime is missing,
+    Windows' own .NET prompt offers the download, and Ember needs that runtime anyway.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Ember-Setup</AssemblyName>
+    <RootNamespace>Ember.Setup</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Ember\Assets\App\ember.ico</ApplicationIcon>
+    <StartupObject>Ember.Setup.Program</StartupObject>
+    <Version>0.1.0</Version>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared with Ember.exe, which uninstalls itself using the same paths and registry key. -->
+    <Compile Include="..\Ember\Core\InstallInfo.cs" Link="InstallInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EmberPayload)' != ''">
+    <EmbeddedResource Include="$(EmberPayload)" LogicalName="payload.zip" />
+  </ItemGroup>
+
+</Project>
