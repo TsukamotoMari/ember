@@ -238,6 +238,8 @@
                         <Button Style="{StaticResource IconButton}" Content="&#xE80F;" Click="Home_Click" ToolTip="New tab page"/>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="UpdateButton" Style="{StaticResource AccentButton}" Content="Update" Height="26" Padding="12,0"
+                                Margin="0,0,6,0" Visibility="Collapsed" Click="Update_Click" ToolTip="Restart Ember to install the update"/>
                         <Grid>
                             <Button x:Name="ShieldButton" Style="{StaticResource IconButton}" Content="&#xEA18;" Click="Shield_Click"/>
                             <Border x:Name="ShieldBadge" CornerRadius="6" Background="{DynamicResource Ember.Accent}" Padding="4,0"

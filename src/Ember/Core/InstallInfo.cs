@@ -12,6 +12,8 @@ public static class InstallInfo
     public const string ExeName = "Ember.exe";
     public const string Publisher = "Ember";
     public const string UninstallFlag = "--uninstall";
+    /// <summary>"owner/name" of the GitHub repository whose Releases carry Ember-Setup.exe (auto-update).</summary>
+    public const string GitHubRepo = "TsukamotoMari/ember";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + AppName;
 
     /// <summary>%LOCALAPPDATA%\Programs\Ember (per user, no admin), or EMBER_INSTALL_DIR for tests.</summary>

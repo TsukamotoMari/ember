@@ -21,6 +21,9 @@ public partial class EmberSettings
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int SavedPinnedCount { get; set; }
     public bool AdBlockEnabled { get; set; } = true;
+    /// <summary>Check GitHub Releases once a day and offer updates (installed copies only).</summary>
+    public bool AutoUpdate { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; }
 
     // GX-style control
     public bool RamLimitEnabled { get; set; }

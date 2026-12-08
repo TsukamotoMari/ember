@@ -114,6 +114,8 @@
                     <CheckBox x:Name="AdBlockToggle" Style="{StaticResource Row}" Content="Block ads and trackers"/>
                     <CheckBox x:Name="PipToggle" Style="{StaticResource Row}" Content="Pop-out button on videos"
                               ToolTip="Picture in picture. Applies to pages you load after changing this."/>
+                    <CheckBox x:Name="AutoUpdateToggle" Style="{StaticResource Row}" Content="Update Ember automatically"
+                              ToolTip="Checks for a new version once a day and shows an Update button when it's ready."/>
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="DEFAULT BROWSER"/>
                     <TextBlock x:Name="DefaultStatus" Margin="0,0,0,8"/>

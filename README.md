@@ -57,6 +57,15 @@ It installs for your account only, no admin, to `%LOCALAPPDATA%\Programs\Ember`,
 *Apps & features* entry. Running a newer setup updates in place and keeps your data. Uninstall from *Apps & features*;
 it asks before deleting browsing data. If the .NET 10 Desktop Runtime is missing, Windows offers to download it.
 
+## Updates and releases
+Installed copies check GitHub Releases (`InstallInfo.GitHubRepo`) once a day (Settings > General > *Update Ember
+automatically*, or menu > *Check for updates*). A newer `Ember-Setup.exe` is downloaded, checked against the SHA-256
+digest GitHub publishes for it, and an **Update** button appears; it restarts Ember into the new version with all
+windows restored. Dev builds never update themselves.
+
+To release: bump nothing by hand, just push a tag, e.g. `git tag v0.2.0 && git push origin v0.2.0`.
+`.github/workflows/release.yml` runs the tests, builds the installer with that version and publishes the release.
+
 ## Build & run
 ```sh
 dotnet build src/Ember

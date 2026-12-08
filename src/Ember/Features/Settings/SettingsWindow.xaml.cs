@@ -156,6 +156,7 @@ public partial class SettingsWindow : Window
         };
 
         Bind(RestoreToggle, _settings.RestoreTabsOnStartup, on => _settings.RestoreTabsOnStartup = on);
+        Bind(AutoUpdateToggle, _settings.AutoUpdate, on => _settings.AutoUpdate = on);
         // The shield button can change this too, so read the live value.
         Bind(AdBlockToggle, _host.AdBlocker.Enabled, on =>
         {

@@ -1,0 +1,35 @@
+# Push a tag like v0.2.0 to build, test and publish Ember-Setup.exe as a GitHub release.
+# Installed copies of Ember find it through the releases API (see src/Ember/Services/Updater.cs).
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write   # create the release and upload the installer
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test tests/Ember.Tests -c Release --nologo
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          ./tools/build-setup.ps1 -Version $version
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release create '${{ github.ref_name }}' dist/Ember-Setup.exe --title 'Ember ${{ github.ref_name }}' --generate-notes

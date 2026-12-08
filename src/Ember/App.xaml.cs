@@ -63,6 +63,15 @@ public partial class App : Application
             RestoreSession(e.Args);
         else
             HandleArgs(e.Args);
+        // Daily update check, after startup has settled; silent unless an update is ready.
+        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        updateTimer.Tick += async (_, _) =>
+        {
+            updateTimer.Stop();
+            await Updater.RunCheckAsync(EmberSettings.Current, manual: false);
+        };
+        updateTimer.Start();
+
         _instance.Listen(args => Dispatcher.BeginInvoke(() => HandleArgs(args)));
     }
 

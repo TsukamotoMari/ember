@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.IO;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -44,6 +45,44 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         SizeChanged += (_, _) => UpdateTabWidth();
         PreviewKeyDown += OnPreviewKeyDown;
         Closing += OnClosing;
+        Updater.ReadyChanged += ShowUpdateButton;
+        Closed += (_, _) => Updater.ReadyChanged -= ShowUpdateButton;
+        ShowUpdateButton();
+    }
+
+    private void ShowUpdateButton()
+    {
+        if (Updater.Ready is not { } update) return;
+        UpdateButton.Visibility = Visibility.Visible;
+        UpdateButton.ToolTip = $"Restart Ember to install version {update.Version}";
+    }
+
+    private void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (Updater.Ready is not { } update) return;
+        var windows = Application.Current.Windows.OfType<MainWindow>().ToList();
+        var downloads = windows.Any(w => w.Tabs?.HasKeptAliveTabs == true);
+        var text = $"Restart Ember now to update to version {update.Version}? Your windows and tabs will reopen."
+                   + (downloads ? "\n\nDownloads in progress will be canceled." : "");
+        if (MessageBox.Show(this, text, "Ember", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
+        try
+        {
+            Updater.Apply(update);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            Log.Error("Starting the update failed", ex);
+            MessageBox.Show(this, "The update couldn't be started. Try again later.", "Ember", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        SessionStore.Freeze(); // every window comes back after the update
+        Application.Current.Shutdown();
+    }
+
+    private async void CheckForUpdates()
+    {
+        var message = await Updater.RunCheckAsync(Settings, manual: true);
+        MessageBox.Show(this, message, "Ember", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     public double TabWidth
@@ -530,6 +569,7 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         menu.Items.Add(new Separator());
         Add("Developer tools", "F12", () => core?.OpenDevToolsWindow());
         Add("Browser task manager", "Shift+Esc", () => core?.OpenTaskManagerWindow());
+        Add("Check for updates", "", CheckForUpdates);
         Add("Settings", "", () => FeatureRegistry.OpenSettings(this));
         ShowMenu(menu, MenuButton);
     }

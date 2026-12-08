@@ -9,25 +9,59 @@ namespace Ember.Setup;
 
 public static class Program
 {
-    /// <summary>"--silent": install without UI (used by updates), exit code 0 on success.</summary>
+    /// <summary>
+    /// "--silent": install without UI (auto-update), exit code 0 on success.
+    /// "--wait-pid N": first wait (up to a minute) for that process, the Ember being updated, to exit.
+    /// "--relaunch": start Ember afterwards, even if the install failed, so the user isn't left without a browser.
+    /// </summary>
     [STAThread]
     public static int Main(string[] args)
     {
         var silent = args.Contains("--silent", StringComparer.OrdinalIgnoreCase);
-        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        if (!silent) return app.Run(new SetupWindow());
+        if (!silent) return new Application { ShutdownMode = ShutdownMode.OnMainWindowClose }.Run(new SetupWindow());
 
-        using var payload = Installer.OpenPayload();
-        if (payload == null) return 2;
+        WaitForExit(args);
+        var dir = InstallInfo.InstallDir;
+        var result = 1;
+        using (var payload = Installer.OpenPayload())
+        {
+            if (payload == null) result = 2;
+            else
+            {
+                try
+                {
+                    // Keep the user's choice: recreate the desktop shortcut only if they had one.
+                    Installer.Install(payload, dir, desktopShortcut: File.Exists(InstallInfo.DesktopShortcut), _ => { });
+                    result = 0;
+                }
+                catch (Exception ex) when (ex is InstallException or IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    result = 1;
+                }
+            }
+        }
+
+        var exe = Path.Combine(dir, InstallInfo.ExeName);
+        if (args.Contains("--relaunch", StringComparer.OrdinalIgnoreCase) && File.Exists(exe))
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = dir });
+        return result;
+    }
+
+    private static void WaitForExit(string[] args)
+    {
+        var index = Array.FindIndex(args, a => a.Equals("--wait-pid", StringComparison.OrdinalIgnoreCase));
+        if (index < 0 || index + 1 >= args.Length || !int.TryParse(args[index + 1], out var pid)) return;
         try
         {
-            Installer.Install(payload, InstallInfo.InstallDir, desktopShortcut: false, _ => { });
-            return 0;
+            using var process = Process.GetProcessById(pid);
+            process.WaitForExit(TimeSpan.FromMinutes(1));
         }
-        catch (Exception ex) when (ex is InstallException or IOException or UnauthorizedAccessException)
+        catch (ArgumentException)
         {
-            return 1;
+            // Already gone.
         }
+        // Its WebView2 child processes can hold files for a moment longer; Install also refuses while Ember runs.
+        for (var i = 0; i < 20 && Installer.IsEmberRunningFrom(InstallInfo.InstallDir); i++) Thread.Sleep(500);
     }
 }
 
