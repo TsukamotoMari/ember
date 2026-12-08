@@ -10,6 +10,8 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
 - **History, bookmarks, address-bar suggestions**, fullscreen video, downloads, print, dev tools.
 - **Import** bookmarks (incl. Opera GX speed dials) and history from Opera GX, Opera, Edge, Chrome, Brave,
   Vivaldi and Firefox: menu > *Import from another browser...*. Works while the other browser is open.
+  Open tabs can come along too, as unloaded tabs (up to 50; extras go to a bookmark folder) or as a bookmark folder.
+  Chromium browsers lock their live session, so while one is running you get its previous session's tabs.
 - Sidebar apps, themes, sounds, wallpapers, gaming news/deals new tab page, Claude AI assistant,
   Chrome extensions (load unpacked): see `src/Ember/Features`.
 

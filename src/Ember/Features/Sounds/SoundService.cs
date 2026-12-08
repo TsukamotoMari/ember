@@ -148,7 +148,11 @@ public static class SoundService
             foreach (var core in Scripts.Keys.Where(c => !alive.Contains(c)).ToList()) Scripts.Remove(core);
         }
         if (!_live) return;
-        if (e.Action == NotifyCollectionChangedAction.Add) Play(UiSound.TabOpen);
+        // Unloaded tabs arrive in bulk (session restore, tab import): no sound for those.
+        if (e.Action == NotifyCollectionChangedAction.Add)
+        {
+            if (e.NewItems?[0] is not BrowserTab { IsDiscarded: true }) Play(UiSound.TabOpen);
+        }
         else if (e.Action == NotifyCollectionChangedAction.Remove) Play(UiSound.TabClose);
     }
 

@@ -10,6 +10,9 @@ public static class BrowserImporter
     /// <summary>History rows read per source. Matches HistoryService's own cap.</summary>
     private const int HistoryLimit = 10_000;
 
+    /// <summary>More tabs than this won't fit the tab strip usefully; the rest go to a bookmark folder.</summary>
+    private const int MaxOpenedTabs = 50;
+
     private static readonly (string Browser, string Folder, Environment.SpecialFolder Base)[] ChromiumBrowsers =
     [
         ("Opera GX", @"Opera Software\Opera GX Stable", Environment.SpecialFolder.ApplicationData),
@@ -142,13 +145,59 @@ public static class BrowserImporter
             progress?.Invoke($"Reading {source.Browser} history...");
             history = await Task.Run(() => ReadHistory(source, warnings, cancel), cancel);
         }
+        List<SessionTab>? tabs = null;
+        if (options.Tabs)
+        {
+            progress?.Invoke($"Reading {source.Browser} open tabs...");
+            tabs = await Task.Run(() => SessionReaders.Read(source, warnings, cancel), cancel);
+        }
         cancel.ThrowIfCancellationRequested();
 
         // Merge on the UI thread: the services raise change events that panels bind to.
         progress?.Invoke("Saving...");
         var (bookmarksAdded, bookmarksPresent) = bookmarks != null ? host.Bookmarks.Import(bookmarks) : (0, 0);
         var (historyAdded, historyMerged) = history != null ? host.History.Import(history) : (0, 0);
-        return new ImportResult(bookmarksAdded, bookmarksPresent, historyAdded, historyMerged, warnings);
+        var (tabsOpened, tabsBookmarked) = tabs != null ? ApplyTabs(host, source, tabs, options.TabMode, warnings) : (0, 0);
+        return new ImportResult(bookmarksAdded, bookmarksPresent, historyAdded, historyMerged, warnings, tabsOpened, tabsBookmarked);
+    }
+
+    private static (int Opened, int Bookmarked) ApplyTabs(IBrowserHost host, ImportSource source, List<SessionTab> tabs,
+        TabImportMode mode, List<string> warnings)
+    {
+        // Web pages only (skips chrome://, opera://, about: pages), once each, and not ones already open here.
+        var alreadyOpen = host.Tabs.Tabs.Select(t => t.PendingUrl ?? t.Url).ToHashSet();
+        var web = tabs
+            .Where(t => Uri.TryCreate(t.Url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps))
+            .DistinctBy(t => t.Url)
+            .Where(t => !alreadyOpen.Contains(t.Url))
+            .ToList();
+        if (web.Count == 0)
+        {
+            warnings.Add($"{source.Browser} had no web pages open to import.");
+            return (0, 0);
+        }
+
+        var toOpen = mode == TabImportMode.OpenAsTabs ? web.Take(MaxOpenedTabs).ToList() : [];
+        var toBookmark = web.Skip(toOpen.Count).ToList();
+
+        // Unloaded tabs cost no memory until clicked.
+        foreach (var tab in toOpen) host.Tabs.AddUnloaded(tab.Url, tab.Title);
+
+        var bookmarked = 0;
+        if (toBookmark.Count > 0)
+        {
+            var folder = $"{source.Browser} / Open tabs ({DateTime.Now:MMM d})";
+            (bookmarked, _) = host.Bookmarks.Import(toBookmark.Select(t => new Bookmark
+            {
+                Url = t.Url,
+                Title = t.Title,
+                Folder = folder,
+                AddedUtc = DateTime.UtcNow,
+            }));
+            if (toOpen.Count > 0)
+                warnings.Add($"Opened the first {toOpen.Count} tabs; the other {toBookmark.Count} were saved to the bookmark folder \"{folder}\".");
+        }
+        return (toOpen.Count, bookmarked);
     }
 
     // ----- Bookmarks ------------------------------------------------------------------------

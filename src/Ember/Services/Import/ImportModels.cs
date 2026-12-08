@@ -19,15 +19,30 @@ public sealed record ImportSource(string Browser, string Profile, string Profile
     public string Id => $"{Browser}|{ProfilePath}";
 }
 
-public sealed record ImportOptions(bool Bookmarks = true, bool History = true);
+/// <summary>What to do with the other browser's open tabs.</summary>
+public enum TabImportMode
+{
+    /// <summary>Add them as tabs that load when first clicked (no memory cost until then).</summary>
+    OpenAsTabs,
+    /// <summary>Save them as bookmarks in a folder like "Opera GX / Open tabs (Dec 8)".</summary>
+    BookmarkFolder,
+}
 
+/// <param name="Tabs">Import the tabs that were open in the other browser's most recent session.</param>
+public sealed record ImportOptions(bool Bookmarks = true, bool History = true, bool Tabs = false,
+    TabImportMode TabMode = TabImportMode.OpenAsTabs);
+
+/// <param name="TabsOpened">Tabs added to the tab strip (OpenAsTabs).</param>
+/// <param name="TabsBookmarked">Tabs saved as bookmarks (BookmarkFolder, or OpenAsTabs overflow past the safe tab count).</param>
 /// <param name="Warnings">Non-fatal problems the user should see, e.g. "History is in use and couldn't be read".</param>
 public sealed record ImportResult(
     int BookmarksAdded,
     int BookmarksAlreadyPresent,
     int HistoryAdded,
     int HistoryMerged,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int TabsOpened = 0,
+    int TabsBookmarked = 0);
 
 /// <summary>Progress text for the UI, e.g. "Reading Opera GX history...".</summary>
 public delegate void ImportProgress(string message);

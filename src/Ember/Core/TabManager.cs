@@ -44,10 +44,10 @@ public sealed class TabManager
         return tab;
     }
 
-    /// <summary>Adds a tab that only loads when first activated (used for session restore).</summary>
-    public BrowserTab AddUnloaded(string url)
+    /// <summary>Adds a tab that only loads when first activated (session restore, imported tabs).</summary>
+    public BrowserTab AddUnloaded(string url, string? title = null)
     {
-        var title = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
+        if (string.IsNullOrWhiteSpace(title)) title = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
         var tab = new BrowserTab { PendingUrl = url, Url = url, Title = title, IsDiscarded = true };
         Tabs.Add(tab);
         return tab;

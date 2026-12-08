@@ -27,6 +27,9 @@ public partial class EmberSettings
 
     // Import: ImportSource.Id of the profile used last
     public string ImportLastSource { get; set; } = "";
+    public bool ImportTabs { get; set; }
+    /// <summary>True: save imported tabs as a bookmark folder. False: open them as unloaded tabs.</summary>
+    public bool ImportTabsAsBookmarks { get; set; }
 
     // AI assistant
     public string AiModel { get; set; } = "claude-sonnet-5-5";

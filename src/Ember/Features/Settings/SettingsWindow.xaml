@@ -20,6 +20,33 @@
         <Style x:Key="Row" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}">
             <Setter Property="Margin" Value="0,6"/>
         </Style>
+        <Style x:Key="Choice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Ember.Text}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Grid Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <Ellipse x:Name="Ring" Stroke="{DynamicResource Ember.TextDim}" StrokeThickness="1.5"/>
+                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource Ember.Accent}" Visibility="Collapsed"/>
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Ember.Accent}"/>
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Ring" Property="StrokeThickness" Value="2.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="NavItem" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource Ember.TextDim}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -202,6 +229,15 @@
                                       Checked="ImportChoice_Changed" Unchecked="ImportChoice_Changed"/>
                             <CheckBox x:Name="ImportHistory" Style="{StaticResource Row}" Content="History" IsChecked="True"
                                       Checked="ImportChoice_Changed" Unchecked="ImportChoice_Changed"/>
+                            <CheckBox x:Name="ImportTabs" Style="{StaticResource Row}" Content="Open tabs"
+                                      Checked="ImportTabs_Changed" Unchecked="ImportTabs_Changed"/>
+                            <TextBlock x:Name="ImportTabsHint" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                            <StackPanel x:Name="TabModePanel" Margin="2,2,0,0" Visibility="Collapsed">
+                                <RadioButton x:Name="TabsOpen" Style="{StaticResource Choice}" GroupName="TabMode" IsChecked="True"
+                                             Content="Open them as tabs (they load when clicked)" Checked="TabMode_Changed"/>
+                                <RadioButton x:Name="TabsSave" Style="{StaticResource Choice}" GroupName="TabMode"
+                                             Content="Save them as a bookmark folder" Checked="TabMode_Changed"/>
+                            </StackPanel>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                             <Button x:Name="ImportButton" Style="{StaticResource AccentButton}" Content="Import" Click="Import_Click"/>

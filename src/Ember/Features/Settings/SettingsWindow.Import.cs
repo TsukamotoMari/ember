@@ -6,13 +6,18 @@ using Ember.Services.Import;
 
 namespace Ember.Features.Settings;
 
-/// <summary>The Import page: bring bookmarks and history over from another browser.</summary>
+/// <summary>The Import page: bring bookmarks, history and open tabs over from another browser.</summary>
 public partial class SettingsWindow
 {
     /// <summary>Non-null while an import is running.</summary>
     private CancellationTokenSource? _import;
 
-    private void LoadImport() => Closing += (_, _) => _import?.Cancel();
+    private void LoadImport()
+    {
+        ImportTabs.IsChecked = _settings.ImportTabs;
+        (_settings.ImportTabsAsBookmarks ? TabsSave : TabsOpen).IsChecked = true;
+        Closing += (_, _) => _import?.Cancel();
+    }
 
     /// <summary>Runs each time the page is shown, so a browser installed meanwhile appears.</summary>
     private void DetectImportSources()
@@ -50,7 +55,36 @@ public partial class SettingsWindow
         UpdateImportButton();
     }
 
-    private void ImportChoice_Changed(object sender, RoutedEventArgs e) => UpdateImportButton();
+    private void ImportChoice_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateImportTabsHint();
+        UpdateImportButton();
+    }
+
+    private void ImportTabs_Changed(object sender, RoutedEventArgs e)
+    {
+        TabModePanel.Visibility = ImportTabs.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (!_loading)
+        {
+            _settings.ImportTabs = ImportTabs.IsChecked == true;
+            _settings.Save();
+        }
+        UpdateImportButton();
+    }
+
+    private void TabMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.ImportTabsAsBookmarks = TabsSave.IsChecked == true;
+        _settings.Save();
+    }
+
+    private void UpdateImportTabsHint()
+    {
+        if (ImportTabsHint == null) return; // still loading the XAML
+        var browser = (SourceList.SelectedItem as ListBoxItem)?.Tag is ImportSource source ? source.Browser : "the browser";
+        ImportTabsHint.Text = $"Uses the tabs from {browser}'s last session. For an exact snapshot, close {browser} first.";
+    }
 
     private void UpdateImportButton()
     {
@@ -58,7 +92,7 @@ public partial class SettingsWindow
         if (ImportButton == null) return;
         var ready = _import == null
             && SourceList.SelectedItem != null
-            && (ImportBookmarks.IsChecked == true || ImportHistory.IsChecked == true);
+            && (ImportBookmarks.IsChecked == true || ImportHistory.IsChecked == true || ImportTabs.IsChecked == true);
         ImportButton.IsEnabled = ready;
         ImportButton.Opacity = ready ? 1 : 0.4;
     }
@@ -66,7 +100,11 @@ public partial class SettingsWindow
     private async void Import_Click(object sender, RoutedEventArgs e)
     {
         if (_import != null || (SourceList.SelectedItem as ListBoxItem)?.Tag is not ImportSource source) return;
-        var options = new ImportOptions(ImportBookmarks.IsChecked == true, ImportHistory.IsChecked == true);
+        var options = new ImportOptions(
+            ImportBookmarks.IsChecked == true,
+            ImportHistory.IsChecked == true,
+            ImportTabs.IsChecked == true,
+            TabsSave.IsChecked == true ? TabImportMode.BookmarkFolder : TabImportMode.OpenAsTabs);
 
         _settings.ImportLastSource = source.Id;
         _settings.Save();
@@ -132,6 +170,7 @@ public partial class SettingsWindow
             lines.Add($"Bookmarks: {result.BookmarksAdded:N0} added, {result.BookmarksAlreadyPresent:N0} already present.");
         if (options.History)
             lines.Add($"History: {result.HistoryAdded:N0} added, {result.HistoryMerged:N0} merged.");
+        if (options.Tabs) lines.Add(TabsSummary(result));
         ImportStatus.Text = string.Join(Environment.NewLine, lines);
 
         foreach (var warning in result.Warnings)
@@ -141,4 +180,12 @@ public partial class SettingsWindow
             ImportWarnings.Children.Add(text);
         }
     }
+
+    private static string TabsSummary(ImportResult result) => (result.TabsOpened, result.TabsBookmarked) switch
+    {
+        (0, 0) => "Tabs: none imported.",
+        (var opened, 0) => $"Tabs: {opened:N0} opened.",
+        (0, var saved) => $"Tabs: {saved:N0} saved to bookmarks.",
+        var (opened, saved) => $"Tabs: {opened:N0} opened, {saved:N0} saved to bookmarks.",
+    };
 }
