@@ -40,6 +40,7 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         if (_restore != null) ApplySavedBounds(_restore);
         Loaded += async (_, _) => await InitializeBrowserAsync();
         StateChanged += (_, _) => UpdateWindowFrame();
+        StateChanged += (_, _) => UpdateActiveViewVisibility();
         SizeChanged += (_, _) => UpdateTabWidth();
         PreviewKeyDown += OnPreviewKeyDown;
         Closing += OnClosing;
@@ -129,6 +130,22 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         LocationChanged += (_, _) => SessionStore.MarkDirty();
         SizeChanged += (_, _) => SessionStore.MarkDirty();
         StateChanged += (_, _) => SessionStore.MarkDirty();
+    }
+
+    /// <summary>
+    /// A minimized window still has a "visible" WebView, so pages (videos, animations, the video wallpaper,
+    /// timers) keep running at full speed. Hiding the active view tells Chromium the page is hidden, like
+    /// Chrome does for minimized windows; restoring shows it again.
+    /// </summary>
+    private void UpdateActiveViewVisibility()
+    {
+        if (Tabs?.Active?.View is not { } view) return;
+        if (WindowState == WindowState.Minimized) view.Visibility = Visibility.Hidden;
+        else if (view.Visibility != Visibility.Visible)
+        {
+            view.Visibility = Visibility.Visible;
+            view.Focus();
+        }
     }
 
     /// <summary>Puts the window where it was, unless that spot is no longer on any screen.</summary>
