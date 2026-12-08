@@ -19,13 +19,43 @@ public class UpdaterTests
             """;
     }
 
+    private static ReleaseInfo? Parse(string json, bool allowPrerelease = false)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return Updater.ParseRelease(doc.RootElement.Clone(), Repo, allowPrerelease);
+    }
+
+    private static AppVersion V(string text) => Updater.ParseVersion(text)!;
+
     [Fact]
     public void Parses_a_normal_release()
     {
-        var info = Updater.ParseRelease(Release(), Repo);
+        var info = Parse(Release());
         Assert.NotNull(info);
-        Assert.Equal(new Version(1, 2, 3), info!.Version);
+        Assert.Equal(V("1.2.3"), info!.Version);
         Assert.Equal(Sha, info.Sha256);
+    }
+
+    [Fact]
+    public void Prerelease_versions_order_below_their_release()
+    {
+        Assert.True(V("1.0.0") > V("1.0.0-alpha"));
+        Assert.True(V("1.0.0-alpha.2") > V("1.0.0-alpha"));
+        Assert.True(V("1.0.0-beta") > V("1.0.0-alpha.2"));
+        Assert.True(V("1.0.1-alpha") > V("1.0.0"));
+        Assert.Equal(0, V("v1.0.0-alpha+abc").CompareTo(V("1.0.0-alpha")));
+    }
+
+    [Fact]
+    public void Stable_builds_skip_prereleases_but_alpha_builds_follow_them()
+    {
+        var list = $"[{Release(tag: "v1.0.0-alpha.2", prerelease: true)}, {Release(tag: "v0.9.0")}]";
+        Assert.Equal(V("1.0.0-alpha.2"), Updater.SelectUpdate(list, Repo, V("1.0.0-alpha"))!.Version);
+        Assert.Equal(V("0.9.0"), Updater.SelectUpdate(list, Repo, V("0.8.0"))!.Version);
+        Assert.Null(Updater.SelectUpdate(list, Repo, V("0.9.0")));
+
+        var withFinal = $"[{Release(tag: "v1.0.0")}, {Release(tag: "v1.0.0-alpha.2", prerelease: true)}]";
+        Assert.Equal(V("1.0.0"), Updater.SelectUpdate(withFinal, Repo, V("1.0.0-alpha"))!.Version);
     }
 
     [Theory]
@@ -48,14 +78,21 @@ public class UpdaterTests
             "too-big" => Release(size: 500L * 1024 * 1024),
             _ => Release(tag: "nightly"),
         };
-        Assert.Null(Updater.ParseRelease(json, Repo));
+        Assert.Null(Parse(json));
     }
 
     [Theory]
     [InlineData("v1.2.3", "1.2.3")]
     [InlineData("1.2", "1.2.0")]
-    [InlineData("V2.0.1-beta", "2.0.1")]
-    public void Parses_tags(string tag, string expected) => Assert.Equal(Version.Parse(expected), Updater.ParseVersion(tag));
+    [InlineData("V2.0.1-Beta", "2.0.1-beta")]
+    [InlineData("1.0.0-alpha+abc123", "1.0.0-alpha")]
+    public void Parses_tags(string tag, string expected) => Assert.Equal(expected, Updater.ParseVersion(tag)!.ToString());
+
+    [Theory]
+    [InlineData("nightly")]
+    [InlineData("1.0.0-")]
+    [InlineData("1.0.0-al pha")]
+    public void Rejects_bad_tags(string tag) => Assert.Null(Updater.ParseVersion(tag));
 
     [Fact]
     public void Checks_at_most_daily()

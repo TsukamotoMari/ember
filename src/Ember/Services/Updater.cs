@@ -7,16 +7,42 @@ using Ember.Core;
 
 namespace Ember.Services;
 
-/// <summary>A newer release whose installer has been downloaded and verified.</summary>
-public sealed record ReadyUpdate(Version Version, string SetupPath);
+/// <summary>
+/// A release version: numbers plus an optional pre-release label ("1.0.0-alpha"). Ordered like SemVer for
+/// our purposes: 1.0.0-alpha &lt; 1.0.0-alpha.2 &lt; 1.0.0-beta &lt; 1.0.0.
+/// </summary>
+public sealed record AppVersion(Version Number, string? Pre) : IComparable<AppVersion>
+{
+    public bool IsPrerelease => Pre != null;
 
-/// <summary>What the latest GitHub release offers, parsed from the releases API.</summary>
-public sealed record ReleaseInfo(Version Version, string DownloadUrl, string Sha256, long Size);
+    public int CompareTo(AppVersion? other)
+    {
+        if (other is null) return 1;
+        var byNumber = Number.CompareTo(other.Number);
+        if (byNumber != 0) return byNumber;
+        if (Pre == other.Pre) return 0;
+        if (Pre == null) return 1;        // a release outranks its pre-releases
+        if (other.Pre == null) return -1;
+        return string.CompareOrdinal(Pre, other.Pre);
+    }
+
+    public static bool operator >(AppVersion a, AppVersion b) => a.CompareTo(b) > 0;
+    public static bool operator <(AppVersion a, AppVersion b) => a.CompareTo(b) < 0;
+
+    public override string ToString() => Pre == null ? Number.ToString() : $"{Number}-{Pre}";
+}
+
+/// <summary>A newer release whose installer has been downloaded and verified.</summary>
+public sealed record ReadyUpdate(AppVersion Version, string SetupPath);
+
+/// <summary>What a GitHub release offers, parsed from the releases API.</summary>
+public sealed record ReleaseInfo(AppVersion Version, string DownloadUrl, string Sha256, long Size);
 
 /// <summary>
 /// Auto-update from GitHub Releases. Only an installed copy updates itself (never a dev build). The
 /// installer is downloaded only from this repository's release URL, must match the SHA-256 digest GitHub
 /// publishes for the asset, and is run as "--silent --wait-pid --relaunch" after Ember exits.
+/// Stable builds only take stable releases; pre-release builds (alpha/beta) also take newer pre-releases.
 /// </summary>
 public static class Updater
 {
@@ -24,8 +50,12 @@ public static class Updater
     private const long MaxSetupBytes = 100L * 1024 * 1024;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
 
-    public static Version CurrentVersion =>
-        typeof(Updater).Assembly.GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
+    /// <summary>From the informational version ("1.0.0-alpha+commit"), which carries the pre-release label.</summary>
+    public static AppVersion CurrentVersion =>
+        ParseVersion(typeof(Updater).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion)
+        ?? new AppVersion(new Version(0, 0, 0), null);
 
     /// <summary>Only the copy installed by Ember-Setup updates itself.</summary>
     public static bool IsInstalledCopy =>
@@ -35,14 +65,30 @@ public static class Updater
 
     public static bool IsDue(DateTime? lastCheckUtc, DateTime nowUtc) => lastCheckUtc is not { } last || nowUtc - last >= CheckInterval;
 
-    /// <summary>Parses the releases/latest JSON. Null when there's no usable installer asset or version.</summary>
-    internal static ReleaseInfo? ParseRelease(string json, string repo)
+    /// <summary>
+    /// From the releases list JSON, the highest release newer than <paramref name="current"/> that this build may take
+    /// (pre-releases only if <paramref name="current"/> is one) and that has a trustworthy installer. Null if none.
+    /// </summary>
+    internal static ReleaseInfo? SelectUpdate(string releasesJson, string repo, AppVersion current)
     {
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
+        using var doc = JsonDocument.Parse(releasesJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+        ReleaseInfo? best = null;
+        foreach (var release in doc.RootElement.EnumerateArray())
+        {
+            if (ParseRelease(release, repo, allowPrerelease: current.IsPrerelease) is not { } info) continue;
+            if (info.Version > current && (best == null || info.Version > best.Version)) best = info;
+        }
+        return best;
+    }
+
+    /// <summary>One release object. Null when it's a draft, a disallowed pre-release, or has no usable installer.</summary>
+    internal static ReleaseInfo? ParseRelease(JsonElement root, string repo, bool allowPrerelease)
+    {
         if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean()) return null;
-        if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean()) return null;
+        if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean() && !allowPrerelease) return null;
         if (!root.TryGetProperty("tag_name", out var tag) || ParseVersion(tag.GetString()) is not { } version) return null;
+        if (version.IsPrerelease && !allowPrerelease) return null;
         if (!root.TryGetProperty("assets", out var assets)) return null;
 
         var expectedPrefix = $"https://github.com/{repo}/releases/download/";
@@ -62,28 +108,37 @@ public static class Updater
         return null;
     }
 
-    /// <summary>"v1.2.3" or "1.2" -> Version(1,2,3)/(1,2,0); anything else -> null.</summary>
-    internal static Version? ParseVersion(string? tag)
+    /// <summary>"v1.2.3", "1.2", "1.0.0-alpha.2+abc" -> AppVersion; anything else -> null.</summary>
+    internal static AppVersion? ParseVersion(string? tag)
     {
         if (string.IsNullOrWhiteSpace(tag)) return null;
         var text = tag.Trim().TrimStart('v', 'V');
-        var dash = text.IndexOfAny(['-', '+']);
-        if (dash >= 0) text = text[..dash];
+        var plus = text.IndexOf('+');
+        if (plus >= 0) text = text[..plus];
+        string? label = null;
+        var dash = text.IndexOf('-');
+        if (dash >= 0)
+        {
+            label = text[(dash + 1)..].ToLowerInvariant();
+            text = text[..dash];
+            if (label.Length == 0 || !label.All(c => char.IsAsciiLetterOrDigit(c) || c == '.')) return null;
+        }
         if (!Version.TryParse(text, out var v)) return null;
-        return new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+        return new AppVersion(new Version(v.Major, v.Minor, Math.Max(0, v.Build)), label);
     }
 
     /// <summary>Checks GitHub and, if there's a newer release, downloads and verifies its installer.</summary>
     public static async Task<ReadyUpdate?> CheckAndDownloadAsync(HttpClient http, CancellationToken cancel)
     {
         var repo = InstallInfo.GitHubRepo;
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases/latest");
+        // The list (not /latest, which skips pre-releases) so alpha/beta builds can follow their channel.
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases?per_page=20");
         request.Headers.UserAgent.ParseAdd("Ember-Updater");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await http.SendAsync(request, cancel);
-        if (!response.IsSuccessStatusCode) return null; // 404 = no releases yet
-        var release = ParseRelease(await response.Content.ReadAsStringAsync(cancel), repo);
-        if (release == null || release.Version <= CurrentVersion) return null;
+        if (!response.IsSuccessStatusCode) return null;
+        var release = SelectUpdate(await response.Content.ReadAsStringAsync(cancel), repo, CurrentVersion);
+        if (release == null) return null;
 
         var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "Ember-update")).FullName;
         var path = Path.Combine(folder, $"Ember-Setup-{release.Version}.exe");

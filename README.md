@@ -63,8 +63,10 @@ automatically*, or menu > *Check for updates*). A newer `Ember-Setup.exe` is dow
 digest GitHub publishes for it, and an **Update** button appears; it restarts Ember into the new version with all
 windows restored. Dev builds never update themselves.
 
-To release: bump nothing by hand, just push a tag, e.g. `git tag v0.2.0 && git push origin v0.2.0`.
-`.github/workflows/release.yml` runs the tests, builds the installer with that version and publishes the release.
+To release, push a tag, e.g. `git tag v1.0.0 && git push origin v1.0.0`. `.github/workflows/release.yml` runs
+the tests, builds the installer with that version and publishes the release. Tags with a label (`v1.0.0-alpha.2`)
+become GitHub pre-releases: alpha/beta installs update to newer pre-releases and to the final release, while
+stable installs only take stable releases.
 
 ## Build & run
 ```sh

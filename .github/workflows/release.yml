@@ -32,4 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release create '${{ github.ref_name }}' dist/Ember-Setup.exe --title 'Ember ${{ github.ref_name }}' --generate-notes
+        run: |
+          # v1.0.0-alpha style tags are published as pre-releases; only alpha/beta builds update to them.
+          $pre = if ('${{ github.ref_name }}' -like '*-*') { '--prerelease' } else { $null }
+          gh release create '${{ github.ref_name }}' dist/Ember-Setup.exe --title 'Ember ${{ github.ref_name }}' --generate-notes $pre

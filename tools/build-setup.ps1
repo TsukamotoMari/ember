@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $work, $dist | Out-Null
 
 $versionArgs = @()
 if ($Version) {
-    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3 (got '$Version')" }
+    if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Version must look like 1.2.3 or 1.2.3-alpha (got '$Version')" }
     $versionArgs = @("-p:Version=$Version")
 }
 
