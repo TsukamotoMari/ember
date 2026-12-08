@@ -32,7 +32,8 @@ public partial class SettingsWindow : Window
     private readonly DispatcherTimer _sliderSave;
     private bool _loading = true;
 
-    /// <param name="page">Navigation label to show, e.g. "AI"; null keeps the current page.</param>
+    /// <param name="page">Navigation label to show, e.g. "AI" or "import" (any case; unknown means General).
+    /// Null keeps the current page.</param>
     public static void Open(IBrowserHost host, string? page = null)
     {
         if (_open == null)
@@ -64,19 +65,23 @@ public partial class SettingsWindow : Window
         LoadSounds();
         LoadSidebarApps();
         LoadAi();
+        LoadImport();
         Nav.SelectedIndex = 0;
         _loading = false;
 
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && !EngineBox.IsDropDownOpen && !ModelBox.IsDropDownOpen && !RangeBox.IsDropDownOpen) Close();
+            // Not while importing: closing cancels it.
+            if (e.Key == Key.Escape && _import == null
+                && !EngineBox.IsDropDownOpen && !ModelBox.IsDropDownOpen && !RangeBox.IsDropDownOpen) Close();
         };
     }
 
     private void Select(string page)
     {
-        foreach (ListBoxItem item in Nav.Items)
-            if ((string)item.Content == page) Nav.SelectedItem = item;
+        Nav.SelectedItem = Nav.Items.Cast<ListBoxItem>()
+            .FirstOrDefault(i => string.Equals((string)i.Content, page, StringComparison.OrdinalIgnoreCase))
+            ?? Nav.Items[0];
     }
 
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -86,6 +91,7 @@ public partial class SettingsWindow : Window
             page.Visibility = (string)page.Tag == name ? Visibility.Visible : Visibility.Collapsed;
         Scroller.ScrollToTop();
         if (name == "Extensions") _ = LoadExtensionsAsync();
+        if (name == "Import") DetectImportSources();
     }
 
     /// <summary>Wires a switch to a setting.</summary>

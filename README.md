@@ -8,6 +8,8 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
   CPU limiter (Windows job-object hard cap), network limiter, idle tab sleeping, Hot Tabs Killer.
 - **Ad & tracker blocker**: EasyList + EasyPrivacy + Peter Lowe domain rules, auto-refreshed weekly.
 - **History, bookmarks, address-bar suggestions**, fullscreen video, downloads, print, dev tools.
+- **Import** bookmarks (incl. Opera GX speed dials) and history from Opera GX, Opera, Edge, Chrome, Brave,
+  Vivaldi and Firefox: menu > *Import from another browser...*. Works while the other browser is open.
 - Sidebar apps, themes, sounds, wallpapers, gaming news/deals new tab page, Claude AI assistant,
   Chrome extensions (load unpacked): see `src/Ember/Features`.
 
@@ -44,5 +46,7 @@ User data lives in `%LOCALAPPDATA%\Ember` (`Profile` = cookies/cache/extensions,
 - The CPU cap includes Ember's own UI; the minimum is 10% of total CPU.
 - The network limiter splits the budget evenly across awake tabs; out-of-process iframes aren't throttled.
 - No built-in VPN or cross-device sync (both need server infrastructure).
+- Import can't bring over saved passwords or cookies: WebView2 has no password-import API and Chromium
+  encrypts both so only the owning browser can read them. Sign in once and Ember remembers you.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit.

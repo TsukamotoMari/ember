@@ -410,6 +410,7 @@ public partial class MainWindow : Window, IBrowserHost
         Add("Bookmarks", "Ctrl+Shift+O", () => ToggleSidePanel("bookmarks"));
         Add("Downloads", "Ctrl+J", () => core?.OpenDefaultDownloadDialog());
         Add("GX Control", "", () => ToggleSidePanel("gx"));
+        Add("Import from another browser...", "", () => FeatureRegistry.OpenSettings(this, "import"));
         menu.Items.Add(new Separator());
         Add("Zoom in", "Ctrl++", () => Zoom(+0.1));
         Add("Zoom out", "Ctrl+-", () => Zoom(-0.1));

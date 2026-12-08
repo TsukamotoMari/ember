@@ -25,6 +25,9 @@ public partial class EmberSettings
     public List<string> SidebarApps { get; set; } = ["discord", "whatsapp", "telegram", "spotify", "twitch"];
     public bool SuspendSidebarApps { get; set; } = true;
 
+    // Import: ImportSource.Id of the profile used last
+    public string ImportLastSource { get; set; } = "";
+
     // AI assistant
     public string AiModel { get; set; } = "claude-sonnet-5-5";
     /// <summary>Anthropic API key encrypted with DPAPI for the current Windows user (base64). Never plaintext.</summary>

@@ -37,5 +37,6 @@ public static class FeatureRegistry
         NewTab.NewTabBridge.Attach(host, tab);
     }
 
-    public static void OpenSettings(IBrowserHost host) => Settings.SettingsWindow.Open(host);
+    /// <param name="page">Optional page to show first, e.g. "import". Unknown values fall back to General.</param>
+    public static void OpenSettings(IBrowserHost host, string? page = null) => Settings.SettingsWindow.Open(host, page);
 }

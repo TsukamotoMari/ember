@@ -59,6 +59,56 @@ public sealed class HistoryService
         Touch();
     }
 
+    /// <summary>
+    /// Merges imported entries (web URLs only): existing URLs keep the later visit time and higher visit
+    /// count; new ones are added. The list is re-sorted and trimmed to the cap. Returns (added, merged).
+    /// </summary>
+    public (int Added, int Merged) Import(IEnumerable<HistoryEntry> items)
+    {
+        var merged = 0;
+        var added = new HashSet<HistoryEntry>();
+        foreach (var item in items)
+        {
+            if (!Uri.TryCreate(item.Url, UriKind.Absolute, out var uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) continue;
+
+            if (_byUrl.TryGetValue(item.Url, out var existing))
+            {
+                if (item.LastVisitUtc > existing.LastVisitUtc) existing.LastVisitUtc = item.LastVisitUtc;
+                existing.VisitCount = Math.Max(existing.VisitCount, item.VisitCount);
+                if ((string.IsNullOrWhiteSpace(existing.Title) || existing.Title == existing.Url) && !string.IsNullOrWhiteSpace(item.Title))
+                    existing.Title = item.Title;
+                merged++;
+            }
+            else
+            {
+                var entry = new HistoryEntry
+                {
+                    Url = item.Url,
+                    Title = string.IsNullOrWhiteSpace(item.Title) ? item.Url : item.Title,
+                    LastVisitUtc = item.LastVisitUtc,
+                    VisitCount = Math.Max(1, item.VisitCount),
+                };
+                _byUrl[entry.Url] = entry;
+                _entries.Add(entry);
+                added.Add(entry);
+            }
+        }
+
+        _entries.Sort((a, b) => b.LastVisitUtc.CompareTo(a.LastVisitUtc));
+        if (_entries.Count > MaxEntries)
+        {
+            foreach (var dropped in _entries.Skip(MaxEntries))
+            {
+                _byUrl.Remove(dropped.Url);
+                added.Remove(dropped); // older than everything kept: don't report it as imported
+            }
+            _entries.RemoveRange(MaxEntries, _entries.Count - MaxEntries);
+        }
+        Touch();
+        return (added.Count, merged);
+    }
+
     public void UpdateTitle(string url, string title)
     {
         if (_byUrl.TryGetValue(url, out var entry) && !string.IsNullOrWhiteSpace(title) && entry.Title != title)

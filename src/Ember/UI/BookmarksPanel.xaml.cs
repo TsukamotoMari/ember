@@ -26,7 +26,14 @@ public partial class BookmarksPanel : UserControl, ISidePanelLifecycle
 
     private void OnChanged(object? sender, EventArgs e) => Refresh();
 
-    private void Refresh() => List.ItemsSource = _host.Bookmarks.Items.OrderByDescending(b => b.AddedUtc).ToList();
+    private void Refresh()
+    {
+        var q = SearchBox.Text.Trim();
+        var items = q.Length == 0 ? _host.Bookmarks.Items : _host.Bookmarks.Search(q, int.MaxValue);
+        List.ItemsSource = items.OrderByDescending(b => b.AddedUtc).ToList();
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => Refresh();
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {

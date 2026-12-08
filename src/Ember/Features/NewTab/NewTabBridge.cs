@@ -131,42 +131,58 @@ public static class NewTabBridge
 
     private sealed record Dial(string Title, string Url, bool Pinned);
 
-    /// <summary>Bookmarks first, then the most visited sites from history, one per host.</summary>
+    /// <summary>
+    /// Your own bookmarks first, then the most visited sites from history, one per site. Imported
+    /// bookmarks (they have a folder) can number thousands, so they only fill a few leftover slots.
+    /// </summary>
     private static List<Dial> SpeedDial(IBrowserHost host)
     {
-        const int max = 16;
+        const int max = 16, maxOwnBookmarks = 12, maxImported = 4;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dials = new List<Dial>();
 
-        foreach (var b in host.Bookmarks.Items)
+        void AddBookmarks(IEnumerable<Services.Bookmark> bookmarks, int limit, bool onePerHost)
         {
-            if (dials.Count == max) break;
-            if (!IsWebUrl(b.Url)) continue;
-            seen.Add(new Uri(b.Url).Host);
-            dials.Add(new Dial(b.Title, b.Url, true));
+            foreach (var b in bookmarks)
+            {
+                if (limit <= 0 || dials.Count >= max) return;
+                if (WebUri(b.Url) is not { } uri) continue;
+                // Your own bookmarks all show, even several from one site.
+                if (!seen.Add(uri.Host) && onePerHost) continue;
+                dials.Add(new Dial(b.Title, b.Url, true));
+                limit--;
+            }
         }
 
+        AddBookmarks(host.Bookmarks.Items.Where(b => b.Folder.Length == 0), maxOwnBookmarks, onePerHost: false);
+
         var visited = host.History.Entries
-            .Where(e => IsWebUrl(e.Url))
-            .GroupBy(e => new Uri(e.Url).Host, StringComparer.OrdinalIgnoreCase)
+            .Select(e => (Entry: e, Uri: WebUri(e.Url)))
+            .Where(x => x.Uri != null)
+            .GroupBy(x => x.Uri!.Host, StringComparer.OrdinalIgnoreCase)
             .Select(g => new
             {
                 Host = g.Key,
-                Visits = g.Sum(e => e.VisitCount),
+                Visits = g.Sum(x => x.Entry.VisitCount),
                 // Prefer the site's front page when it was visited, else the most used page.
-                Top = g.OrderByDescending(e => new Uri(e.Url).AbsolutePath == "/").ThenByDescending(e => e.VisitCount).First(),
+                Top = g.OrderByDescending(x => x.Uri!.AbsolutePath == "/").ThenByDescending(x => x.Entry.VisitCount).First().Entry,
             })
             .OrderByDescending(g => g.Visits);
 
         foreach (var site in visited)
         {
-            if (dials.Count == max) break;
+            if (dials.Count >= max) break;
             if (!seen.Add(site.Host)) continue;
             var name = site.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? site.Host[4..] : site.Host;
             dials.Add(new Dial(name, site.Top.Url, false));
         }
+
+        AddBookmarks(host.Bookmarks.Items.Where(b => b.Folder.Length > 0).OrderByDescending(b => b.AddedUtc), maxImported, onePerHost: true);
         return dials;
     }
+
+    private static Uri? WebUri(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri : null;
 
     private static string SearchName(string searchUrl) =>
         Settings.SearchEngines.All.FirstOrDefault(e => e.Url == searchUrl)?.Name ?? "the web";

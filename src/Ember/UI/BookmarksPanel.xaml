@@ -3,8 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Foreground="{DynamicResource Ember.Text}">
     <DockPanel Margin="10,0,10,10">
-        <Button DockPanel.Dock="Top" Style="{StaticResource AccentButton}" Content="Bookmark current page" Margin="4,0,4,10"
+        <Button DockPanel.Dock="Top" Style="{StaticResource AccentButton}" Content="Bookmark current page" Margin="4,0,4,8"
                 Click="Add_Click"/>
+        <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Style="{StaticResource EmberTextBox}" Margin="4,0,4,8"
+                 ToolTip="Search bookmarks" TextChanged="SearchBox_TextChanged"/>
         <ListBox x:Name="List" Style="{StaticResource PlainListBox}" PreviewMouseUp="List_MouseUp">
             <ListBox.ItemTemplate>
                 <DataTemplate>
@@ -13,7 +15,7 @@
                                 Content="&#xE74D;" ToolTip="Remove" Click="Remove_Click"/>
                         <StackPanel>
                             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding Url}" FontSize="11" Foreground="{DynamicResource Ember.TextDim}"
+                            <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="{DynamicResource Ember.TextDim}"
                                        TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </DockPanel>

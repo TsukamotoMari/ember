@@ -59,6 +59,7 @@
                 <ListBoxItem>Sidebar apps</ListBoxItem>
                 <ListBoxItem>AI</ListBoxItem>
                 <ListBoxItem>Extensions</ListBoxItem>
+                <ListBoxItem>Import</ListBoxItem>
                 <ListBoxItem>Clear browsing data</ListBoxItem>
             </ListBox>
         </Border>
@@ -171,6 +172,46 @@
                     <Button Style="{StaticResource AccentButton}" Content="Load unpacked folder…" HorizontalAlignment="Left" Click="LoadExtension_Click"/>
                     <TextBlock x:Name="ExtensionStatus" Style="{StaticResource Hint}"/>
                     <StackPanel x:Name="ExtensionList"/>
+                </StackPanel>
+
+                <!-- Import -->
+                <StackPanel Tag="Import">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="Import"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Passwords and cookies can't be imported, so you'll need to sign in to your sites again."/>
+
+                    <TextBlock x:Name="ImportEmpty" Margin="0,16,0,0" TextWrapping="Wrap"
+                               Text="No other browser profiles were found on this PC. Ember looks for Opera GX, Edge, Firefox, Chrome, Brave and Vivaldi."/>
+
+                    <StackPanel x:Name="ImportForm">
+                        <StackPanel x:Name="ImportChoices">
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="IMPORT FROM"/>
+                            <ListBox x:Name="SourceList" Style="{StaticResource PlainListBox}" ItemContainerStyle="{StaticResource NavItem}"
+                                     MaxHeight="220" AutomationProperties.Name="Browser profile"
+                                     SelectionChanged="ImportChoice_Changed">
+                                <!-- Own template: the default one turns white while disabled. -->
+                                <ListBox.Template>
+                                    <ControlTemplate TargetType="ListBox">
+                                        <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </ControlTemplate>
+                                </ListBox.Template>
+                            </ListBox>
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="WHAT TO IMPORT"/>
+                            <CheckBox x:Name="ImportBookmarks" Style="{StaticResource Row}" Content="Bookmarks" IsChecked="True"
+                                      Checked="ImportChoice_Changed" Unchecked="ImportChoice_Changed"/>
+                            <CheckBox x:Name="ImportHistory" Style="{StaticResource Row}" Content="History" IsChecked="True"
+                                      Checked="ImportChoice_Changed" Unchecked="ImportChoice_Changed"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                            <Button x:Name="ImportButton" Style="{StaticResource AccentButton}" Content="Import" Click="Import_Click"/>
+                            <Button x:Name="ImportCancel" Style="{StaticResource GhostButton}" Content="Cancel" Margin="8,0,0,0"
+                                    Visibility="Collapsed" Click="ImportCancel_Click"/>
+                        </StackPanel>
+                        <ProgressBar x:Name="ImportBusy" IsIndeterminate="True" Margin="0,12,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ImportStatus" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="ImportWarnings" Margin="0,6,0,0"/>
                 </StackPanel>
 
                 <!-- Clear browsing data -->
