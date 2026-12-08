@@ -89,12 +89,12 @@ public sealed class DownloadItem : ObservableObject
         get
         {
             var from = Source.Length > 0 ? " · " + Source : "";
-            var of = _total > 0 ? $" of {Size(_total)}" : "";
+            var of = _total > 0 ? $" of {SizeText.Format(_total)}" : "";
             return _status switch
             {
-                DownloadStatus.InProgress => $"{Size(_bytes)}{of} · {Size((long)_bytesPerSecond)}/s{TimeLeft()}",
-                DownloadStatus.Paused => $"Paused · {Size(_bytes)}{of}",
-                DownloadStatus.Completed => File.Exists(FilePath) ? $"{Size(_bytes)}{from}" : "Moved or deleted",
+                DownloadStatus.InProgress => $"{SizeText.Format(_bytes)}{of} · {SizeText.Format((long)_bytesPerSecond)}/s{TimeLeft()}",
+                DownloadStatus.Paused => $"Paused · {SizeText.Format(_bytes)}{of}",
+                DownloadStatus.Completed => File.Exists(FilePath) ? $"{SizeText.Format(_bytes)}{from}" : "Moved or deleted",
                 DownloadStatus.Canceled => "Canceled" + from,
                 _ => "Failed" + from,
             };
@@ -251,14 +251,6 @@ public sealed class DownloadItem : ObservableObject
             : left.TotalMinutes >= 1 ? $" · {left.TotalMinutes:0} min left"
             : $" · {Math.Max(1, left.Seconds)} s left";
     }
-
-    private static string Size(long bytes) => bytes switch
-    {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.##} GB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.#} MB",
-        >= 1L << 10 => $"{bytes / 1024.0:0} KB",
-        _ => $"{bytes} B",
-    };
 
     private static long Total(CoreWebView2DownloadOperation operation) => (long)(operation.TotalBytesToReceive ?? 0);
 

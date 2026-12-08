@@ -42,6 +42,7 @@ public static class FeatureRegistry
     {
         SoundService.AttachTab(host, tab);
         NewTab.NewTabBridge.Attach(host, tab);
+        if (tab.Core is { } page) PageScripts.Apply(page);
         if (tab.Core is { } core) Downloads.DownloadStore.Attach(host, core, tab.KeepViewAlive);
     }
 

@@ -84,11 +84,12 @@
                 <ListBoxItem>Appearance</ListBoxItem>
                 <ListBoxItem>Sounds</ListBoxItem>
                 <ListBoxItem>Sidebar apps</ListBoxItem>
+                <ListBoxItem>Mods</ListBoxItem>
                 <ListBoxItem>AI</ListBoxItem>
                 <ListBoxItem>Extensions</ListBoxItem>
                 <ListBoxItem>Site permissions</ListBoxItem>
                 <ListBoxItem>Import</ListBoxItem>
-                <ListBoxItem>Clear browsing data</ListBoxItem>
+                <ListBoxItem>Cleaner</ListBoxItem>
             </ListBox>
         </Border>
 
@@ -111,6 +112,8 @@
                     <TextBlock Style="{StaticResource SectionHeader}" Text="BROWSING"/>
                     <CheckBox x:Name="RestoreToggle" Style="{StaticResource Row}" Content="Reopen my tabs on startup"/>
                     <CheckBox x:Name="AdBlockToggle" Style="{StaticResource Row}" Content="Block ads and trackers"/>
+                    <CheckBox x:Name="PipToggle" Style="{StaticResource Row}" Content="Pop-out button on videos"
+                              ToolTip="Picture in picture. Applies to pages you load after changing this."/>
 
                     <TextBlock Style="{StaticResource SectionHeader}" Text="DEFAULT BROWSER"/>
                     <TextBlock x:Name="DefaultStatus" Margin="0,0,0,8"/>
@@ -288,9 +291,16 @@
                     <StackPanel x:Name="ImportWarnings" Margin="0,6,0,0"/>
                 </StackPanel>
 
-                <!-- Clear browsing data -->
-                <StackPanel Tag="Clear browsing data">
-                    <TextBlock Style="{StaticResource PageTitle}" Text="Clear browsing data"/>
+                <!-- Cleaner -->
+                <StackPanel Tag="Cleaner">
+                    <StackPanel.Resources>
+                        <Style x:Key="Detail" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource Ember.TextDim}"/>
+                            <Setter Property="FontSize" Value="11.5"/>
+                        </Style>
+                    </StackPanel.Resources>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="GX Cleaner"/>
+                    <TextBlock x:Name="CleanerTotal" Style="{StaticResource Hint}" Text="Measuring…"/>
                     <TextBlock Style="{StaticResource SectionHeader}" Text="TIME RANGE"/>
                     <ComboBox x:Name="RangeBox" AutomationProperties.Name="Time range" SelectedIndex="3">
                         <ComboBoxItem>Last hour</ComboBoxItem>
@@ -299,14 +309,67 @@
                         <ComboBoxItem>All time</ComboBoxItem>
                     </ComboBox>
                     <TextBlock Style="{StaticResource SectionHeader}" Text="WHAT TO CLEAR"/>
-                    <CheckBox x:Name="ClearHistory" Style="{StaticResource Row}" Content="Browsing history" IsChecked="True"/>
-                    <CheckBox x:Name="ClearCache" Style="{StaticResource Row}" Content="Cached files" IsChecked="True"/>
-                    <CheckBox x:Name="ClearCookies" Style="{StaticResource Row}" Content="Cookies and site data (signs you out of sites)"/>
-                    <CheckBox x:Name="ClearDownloads" Style="{StaticResource Row}" Content="Download history"/>
-                    <CheckBox x:Name="ClearAutofill" Style="{StaticResource Row}" Content="Saved passwords and autofill"/>
-                    <Button x:Name="ClearButton" Style="{StaticResource AccentButton}" Content="Clear data" HorizontalAlignment="Left"
+                    <CheckBox x:Name="ClearCache" Style="{StaticResource Row}" AutomationProperties.Name="Cached files" IsChecked="True">
+                        <StackPanel>
+                            <TextBlock Text="Cached files"/>
+                            <TextBlock x:Name="CacheDetail" Style="{StaticResource Detail}"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="ClearCookies" Style="{StaticResource Row}" AutomationProperties.Name="Cookies and site data">
+                        <StackPanel>
+                            <TextBlock Text="Cookies and site data"/>
+                            <TextBlock x:Name="SiteDataDetail" Style="{StaticResource Detail}"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="ClearHistory" Style="{StaticResource Row}" AutomationProperties.Name="Browsing history" IsChecked="True">
+                        <StackPanel>
+                            <TextBlock Text="Browsing history"/>
+                            <TextBlock x:Name="HistoryDetail" Style="{StaticResource Detail}"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="ClearDownloads" Style="{StaticResource Row}" AutomationProperties.Name="Downloads list">
+                        <StackPanel>
+                            <TextBlock Text="Downloads list"/>
+                            <TextBlock x:Name="DownloadsDetail" Style="{StaticResource Detail}"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="ClearAutofill" Style="{StaticResource Row}" AutomationProperties.Name="Saved passwords and autofill">
+                        <StackPanel>
+                            <TextBlock Text="Saved passwords and autofill"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <Button x:Name="ClearButton" Style="{StaticResource AccentButton}" Content="Clean now" HorizontalAlignment="Left"
                             Margin="0,16,0,0" Click="Clear_Click"/>
                     <TextBlock x:Name="ClearStatus" Style="{StaticResource Hint}"/>
+                </StackPanel>
+
+                <!-- Mods -->
+                <StackPanel Tag="Mods">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="GX Mods"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="Restyle websites with CSS. Mods apply in tabs, including private windows."/>
+                    <TextBlock Style="{StaticResource SectionHeader}" Text="BUILT IN"/>
+                    <StackPanel x:Name="PresetList"/>
+                    <TextBlock Style="{StaticResource SectionHeader}" Text="YOUR MODS"/>
+                    <TextBlock x:Name="NoMods" Style="{StaticResource Hint}" Text="None yet."/>
+                    <StackPanel x:Name="UserModList"/>
+                    <Button Style="{StaticResource GhostButton}" Content="New mod" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Click="NewMod_Click"/>
+                    <TextBlock x:Name="ModStatus" Style="{StaticResource Hint}"/>
+                    <StackPanel x:Name="ModEditor" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="NAME"/>
+                        <TextBox x:Name="ModName" AutomationProperties.Name="Mod name" Style="{StaticResource EmberTextBox}" MaxLength="60"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="SITES"/>
+                        <TextBox x:Name="ModSites" AutomationProperties.Name="Mod sites" Style="{StaticResource EmberTextBox}"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="CSS"/>
+                        <TextBox x:Name="ModCss" AutomationProperties.Name="Mod CSS" Style="{StaticResource EmberTextArea}"
+                                 Height="180" FontFamily="Consolas"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                        <TextBlock x:Name="EditorHint" Style="{StaticResource Hint}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource AccentButton}" Content="Save mod" Click="SaveMod_Click"/>
+                            <Button Style="{StaticResource GhostButton}" Content="Cancel" Margin="8,0,0,0" Click="CancelMod_Click"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

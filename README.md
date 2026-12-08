@@ -8,6 +8,11 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
   saved a couple of seconds after each change, so a crash or Windows restart doesn't lose it. Closing one of several
   windows drops it from the session; closing the last one keeps it.
   The strip scrolls (mouse wheel) when it's full. Right-click a tab to pin, mute, duplicate, bookmark or close others/to the right.
+- **Tab groups**: right-click a tab > *Add tab to new group*. Click a group's chip to collapse/expand it; right-click it
+  to rename, recolor, add a tab, ungroup or close the group. Drag tabs into or out of a group. Groups are saved with the session.
+- **GX Cleaner** (Settings > Cleaner): shows cache size and clears cache, cookies, history, downloads and autofill.
+- **GX Mods** (Settings > Mods): built-in presets (dark everything, hide YouTube Shorts/recommendations, stop animations)
+  and your own CSS per site. **Video pop-out** button on videos opens picture-in-picture.
 - **Private windows** (Ctrl+Shift+N or `Ember.exe --private`): InPrivate WebView2 session, nothing written to history or the saved session.
 - **Single instance**: links opened from other apps land as a new tab in the running window.
 - **Default browser**: Settings > General > *Make Ember my default browser* registers Ember (per user, no admin)

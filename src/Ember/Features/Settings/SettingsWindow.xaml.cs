@@ -78,6 +78,12 @@ public partial class SettingsWindow : Window
         LoadImport();
         LoadDefaultBrowser();
         LoadPanic();
+        LoadMods();
+        Bind(PipToggle, _settings.VideoPipButton, on =>
+        {
+            _settings.VideoPipButton = on;
+            PageScripts.RefreshAll();
+        });
         Panic.PanicButton.Attach(this, host);
         Nav.SelectedIndex = 0;
         _loading = false;
@@ -85,13 +91,15 @@ public partial class SettingsWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             // Not while importing: closing cancels it.
-            if (e.Key == Key.Escape && _import == null
+            // Nor while editing a mod: the text would be lost.
+            if (e.Key == Key.Escape && _import == null && ModEditor.Visibility != Visibility.Visible
                 && !EngineBox.IsDropDownOpen && !ModelBox.IsDropDownOpen && !RangeBox.IsDropDownOpen) Close();
         };
     }
 
     private void Select(string page)
     {
+        if (page.Equals("clear browsing data", StringComparison.OrdinalIgnoreCase)) page = "Cleaner";
         Nav.SelectedItem = Nav.Items.Cast<ListBoxItem>()
             .FirstOrDefault(i => string.Equals((string)i.Content, page, StringComparison.OrdinalIgnoreCase))
             ?? Nav.Items[0];
@@ -100,7 +108,7 @@ public partial class SettingsWindow : Window
     private void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (Nav.SelectedItem is not ListBoxItem { Content: string name }) return;
-        if (_host.IsPrivate && name is "Extensions" or "Site permissions" or "Import" or "Clear browsing data")
+        if (_host.IsPrivate && name is "Extensions" or "Site permissions" or "Import" or "Cleaner")
         {
             PrivateTitle.Text = name;
             name = "Private";
@@ -111,6 +119,7 @@ public partial class SettingsWindow : Window
         if (name == "Extensions") _ = LoadExtensionsAsync();
         if (name == "Import") DetectImportSources();
         if (name == "Site permissions") _ = LoadPermissionsAsync();
+        if (name == "Cleaner") _ = LoadCleanerAsync();
     }
 
     /// <summary>Wires a switch to a setting.</summary>
@@ -501,72 +510,6 @@ public partial class SettingsWindow : Window
         catch (Exception ex) when (IsExtensionError(ex))
         {
             ExtensionStatus.Text = "Couldn't load that extension: " + ex.Message;
-        }
-    }
-
-    // ----- Clear browsing data ------------------------------------------------------------------
-
-    private async void Clear_Click(object sender, RoutedEventArgs e)
-    {
-        var history = ClearHistory.IsChecked == true;
-        CoreWebView2BrowsingDataKinds kinds = 0;
-        if (history) kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory;
-        if (ClearCache.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage;
-        if (ClearCookies.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.AllDomStorage;
-        if (ClearDownloads.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.DownloadHistory;
-        if (ClearAutofill.IsChecked == true) kinds |= CoreWebView2BrowsingDataKinds.GeneralAutofill | CoreWebView2BrowsingDataKinds.PasswordAutosave;
-        if (kinds == 0)
-        {
-            ClearStatus.Text = "Nothing selected.";
-            return;
-        }
-        if (Profile is not { } profile)
-        {
-            ClearStatus.Text = "Open a tab first, then try again.";
-            return;
-        }
-
-        TimeSpan? span = RangeBox.SelectedIndex switch
-        {
-            0 => TimeSpan.FromHours(1),
-            1 => TimeSpan.FromDays(1),
-            2 => TimeSpan.FromDays(7),
-            _ => null,
-        };
-        ClearButton.IsEnabled = false;
-        ClearStatus.Text = "Clearing…";
-        try
-        {
-            if (span is { } range) await profile.ClearBrowsingDataAsync(kinds, DateTime.Now - range, DateTime.Now);
-            else await profile.ClearBrowsingDataAsync(kinds);
-
-            if (ClearDownloads.IsChecked == true)
-                Downloads.DownloadStore.For(_host).ClearFinished(span is { } age ? DateTime.UtcNow - age : null);
-
-            if (history)
-            {
-                if (span is { } r)
-                {
-                    var since = DateTime.UtcNow - r;
-                    foreach (var entry in _host.History.Entries.Where(x => x.LastVisitUtc >= since).ToList())
-                        _host.History.Remove(entry);
-                }
-                else
-                {
-                    _host.History.Clear();
-                }
-                _host.History.Flush();
-                NewTabBridge.Refresh();
-            }
-            ClearStatus.Text = "Done.";
-        }
-        catch (Exception ex) when (IsExtensionError(ex))
-        {
-            ClearStatus.Text = "Couldn't clear data: " + ex.Message;
-        }
-        finally
-        {
-            ClearButton.IsEnabled = true;
         }
     }
 

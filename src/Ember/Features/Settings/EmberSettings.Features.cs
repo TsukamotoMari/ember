@@ -37,6 +37,11 @@ public partial class EmberSettings
     /// <summary>When set, the panic button shows this page instead of minimizing.</summary>
     public string PanicSafeUrl { get; set; } = "";
 
+    // Video and mods
+    public bool VideoPipButton { get; set; } = true;
+    public List<string> EnabledModPresets { get; set; } = [];
+    public List<Ember.Features.Mods.UserMod> UserMods { get; set; } = [];
+
     // AI assistant
     public string AiModel { get; set; } = "claude-sonnet-5-5";
     /// <summary>Anthropic API key encrypted with DPAPI for the current Windows user (base64). Never plaintext.</summary>
