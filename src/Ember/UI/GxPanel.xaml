@@ -1,0 +1,113 @@
+<UserControl x:Class="Ember.UI.GxPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource Ember.Text}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="14,0,14,16">
+
+            <!-- Live usage -->
+            <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Border CornerRadius="10" Background="{DynamicResource Ember.Bg}" Padding="12,10">
+                    <StackPanel>
+                        <TextBlock Text="RAM" Foreground="{DynamicResource Ember.TextDim}" FontSize="11"/>
+                        <TextBlock x:Name="RamText" FontSize="22" FontWeight="SemiBold"/>
+                        <ProgressBar x:Name="RamBar" Height="4" Margin="0,6,0,0" BorderThickness="0" Maximum="100"
+                                     Foreground="{DynamicResource Ember.Accent}" Background="{DynamicResource Ember.SurfaceHover}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" CornerRadius="10" Background="{DynamicResource Ember.Bg}" Padding="12,10">
+                    <StackPanel>
+                        <TextBlock Text="CPU" Foreground="{DynamicResource Ember.TextDim}" FontSize="11"/>
+                        <TextBlock x:Name="CpuText" FontSize="22" FontWeight="SemiBold"/>
+                        <ProgressBar x:Name="CpuBar" Height="4" Margin="0,6,0,0" BorderThickness="0" Maximum="100"
+                                     Foreground="{DynamicResource Ember.Accent}" Background="{DynamicResource Ember.SurfaceHover}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- RAM limiter -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="RAM LIMITER"/>
+            <CheckBox x:Name="RamToggle" Style="{StaticResource ToggleSwitch}" Content="Limit memory use"/>
+            <DockPanel Margin="0,10,0,0">
+                <TextBlock x:Name="RamLimitLabel" DockPanel.Dock="Right" Width="64" TextAlignment="Right" Foreground="{DynamicResource Ember.TextDim}"/>
+                <Slider x:Name="RamSlider" Minimum="512" Maximum="16384" SmallChange="256" LargeChange="1024"
+                        TickFrequency="256" IsSnapToTickEnabled="True"/>
+            </DockPanel>
+            <CheckBox x:Name="RamHardToggle" Style="{StaticResource ToggleSwitch}" Margin="0,10,0,0"
+                      Content="Hard limit (unload tabs if sleeping isn't enough)"/>
+
+            <!-- CPU limiter -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="CPU LIMITER"/>
+            <CheckBox x:Name="CpuToggle" Style="{StaticResource ToggleSwitch}" Content="Limit processor use"/>
+            <DockPanel Margin="0,10,0,0">
+                <TextBlock x:Name="CpuLimitLabel" DockPanel.Dock="Right" Width="64" TextAlignment="Right" Foreground="{DynamicResource Ember.TextDim}"/>
+                <Slider x:Name="CpuSlider" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10"
+                        TickFrequency="5" IsSnapToTickEnabled="True"/>
+            </DockPanel>
+            <TextBlock x:Name="CpuStatus" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ember.TextDim}"/>
+
+            <!-- Network limiter -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="NETWORK LIMITER"/>
+            <CheckBox x:Name="NetToggle" Style="{StaticResource ToggleSwitch}" Content="Limit bandwidth"/>
+            <DockPanel Margin="0,10,0,0">
+                <TextBlock x:Name="NetLimitLabel" DockPanel.Dock="Right" Width="64" TextAlignment="Right" Foreground="{DynamicResource Ember.TextDim}"/>
+                <!-- Logarithmic: value is log2(KB/s), 6 (64 KB/s) .. 16 (64 MB/s) -->
+                <Slider x:Name="NetSlider" Minimum="6" Maximum="16" SmallChange="0.25" LargeChange="1"
+                        TickFrequency="0.25" IsSnapToTickEnabled="True"/>
+            </DockPanel>
+            <TextBlock Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ember.TextDim}"
+                       Text="Shared across awake tabs."/>
+
+            <!-- Tab sleeping -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="TAB SLEEPING"/>
+            <DockPanel>
+                <TextBlock x:Name="SleepLabel" DockPanel.Dock="Right" Width="64" TextAlignment="Right" Foreground="{DynamicResource Ember.TextDim}"/>
+                <Slider x:Name="SleepSlider" Minimum="0" Maximum="120" SmallChange="5" LargeChange="15"
+                        TickFrequency="5" IsSnapToTickEnabled="True"/>
+            </DockPanel>
+            <TextBlock Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Ember.TextDim}"
+                       Text="Background tabs idle this long are put to sleep. Tabs playing audio stay awake."/>
+
+            <!-- Hot tabs killer -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="HOT TABS KILLER"/>
+            <ItemsControl x:Name="HotTabs">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border CornerRadius="8" Background="{DynamicResource Ember.Bg}" Padding="10,6" Margin="0,0,0,6">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource IconButton}" Width="28" Height="26" FontSize="12" Content="&#xE708;"
+                                            ToolTip="Put to sleep" Click="SleepTab_Click"/>
+                                    <Button Style="{StaticResource IconButton}" Width="28" Height="26" FontSize="10" Content="&#xE8BB;"
+                                            ToolTip="Close tab" Click="KillTab_Click"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource Ember.TextDim}">
+                                        <Run Text="{Binding MemoryMb, Mode=OneWay, StringFormat={}{0:N0} MB}"/>
+                                        <Run Text=" · "/>
+                                        <Run Text="{Binding CpuPercent, Mode=OneWay, StringFormat={}{0:N1}% CPU}"/>
+                                        <Run x:Name="State" Text=""/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSleeping}" Value="True">
+                                <Setter TargetName="State" Property="Text" Value=" · sleeping"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsDiscarded}" Value="True">
+                                <Setter TargetName="State" Property="Text" Value=" · unloaded"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

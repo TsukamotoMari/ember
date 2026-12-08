@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: data:; base-uri 'none'; form-action 'none'">
+<title>New Tab</title>
+<link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+<div id="wallpaper" aria-hidden="true"></div>
+<div id="shade" aria-hidden="true"></div>
+
+<button id="settings" type="button" title="Customize Ember">Customize</button>
+
+<main>
+  <header>
+    <div class="clock">
+      <div id="time">--:--</div>
+      <div id="date"></div>
+    </div>
+    <form id="search" autocomplete="off">
+      <span class="spark" aria-hidden="true"></span>
+      <input id="query" type="text" spellcheck="false" aria-label="Search or enter address" placeholder="Search or enter address">
+      <button type="submit" aria-label="Go">&#8594;</button>
+    </form>
+  </header>
+
+  <nav id="dial" aria-label="Speed dial"></nav>
+
+  <div id="columns">
+    <section id="news">
+      <h2>Gaming news <small id="news-status"></small></h2>
+      <div id="news-list" class="news-grid"></div>
+    </section>
+    <aside id="side">
+      <section id="free">
+        <h2>Free right now <small id="free-status"></small></h2>
+        <div id="free-list" class="game-list"></div>
+      </section>
+      <section id="deals">
+        <h2>Deals <small id="deals-status"></small></h2>
+        <div id="deals-list" class="game-list"></div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<script src="newtab.js"></script>
+</body>
+</html>
