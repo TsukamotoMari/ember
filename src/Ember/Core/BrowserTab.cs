@@ -81,6 +81,18 @@ public sealed class BrowserTab : ObservableObject
     public bool IsActive { get => _isActive; set => Set(ref _isActive, value); }
     /// <summary>Pinned tabs are icon-only, kept at the start of the strip and survive "close other tabs".</summary>
     public bool IsPinned { get => _isPinned; set => Set(ref _isPinned, value); }
+
+    private TabGroup? _group;
+    private bool _isGroupStart, _isInCollapsedGroup;
+
+    /// <summary>The tab group this tab belongs to. Change it through TabManager so the strip stays consistent.</summary>
+    public TabGroup? Group { get => _group; internal set => Set(ref _group, value); }
+
+    /// <summary>First tab of its group: the strip draws the group chip in front of it.</summary>
+    public bool IsGroupStart { get => _isGroupStart; internal set => Set(ref _isGroupStart, value); }
+
+    /// <summary>Its group is collapsed: only the chip shows.</summary>
+    public bool IsInCollapsedGroup { get => _isInCollapsedGroup; internal set => Set(ref _isInCollapsedGroup, value); }
     public double MemoryMb { get => _memoryMb; set => Set(ref _memoryMb, value); }
     public double CpuPercent { get => _cpuPercent; set => Set(ref _cpuPercent, value); }
     public int BlockedCount { get => _blockedCount; set => Set(ref _blockedCount, value); }

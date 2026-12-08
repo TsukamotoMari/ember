@@ -16,9 +16,20 @@ public sealed class SavedWindow
     public double Height { get; set; }
     public bool Maximized { get; set; }
 
+    public List<SavedGroup> Groups { get; set; } = new();
+    /// <summary>Per tab: index into <see cref="Groups"/>, or -1. Empty when no tab is grouped.</summary>
+    public List<int> TabGroups { get; set; } = new();
+
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasBounds => Left is { } l && double.IsFinite(l) && Top is { } t && double.IsFinite(t)
         && double.IsFinite(Width) && double.IsFinite(Height) && Width >= 200 && Height >= 150;
+}
+
+public sealed class SavedGroup
+{
+    public string Name { get; set; } = "";
+    public string Color { get; set; } = "";
+    public bool Collapsed { get; set; }
 }
 
 /// <summary>A regular (non-private) browser window whose tabs belong in the session.</summary>
@@ -74,7 +85,15 @@ public static class SessionStore
         var result = new List<SavedWindow>();
         foreach (var w in windows)
         {
-            w.Tabs = (w.Tabs ?? new()).Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
+            var groups = w.TabGroups ?? new();
+            var kept = (w.Tabs ?? new()).Select((url, i) => (url, g: i < groups.Count ? groups[i] : -1))
+                .Where(x => !string.IsNullOrWhiteSpace(x.url)).ToList();
+            w.Tabs = kept.Select(x => x.url).ToList();
+            w.Groups ??= new();
+            w.Groups = w.Groups.Select(g => g ?? new SavedGroup()).ToList();
+            foreach (var g in w.Groups)
+                if (!TabGroup.Palette.Any(p => p.Hex == g.Color)) g.Color = TabGroup.Palette[1].Hex; // only our own colors
+            w.TabGroups = kept.Any(x => x.g >= 0) ? kept.Select(x => x.g >= 0 && x.g < w.Groups.Count ? x.g : -1).ToList() : new();
             if (w.Tabs.Count == 0) continue;
             w.PinnedCount = Math.Clamp(w.PinnedCount, 0, w.Tabs.Count);
             w.ActiveIndex = Math.Clamp(w.ActiveIndex, 0, w.Tabs.Count - 1);

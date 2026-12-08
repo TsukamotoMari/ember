@@ -87,26 +87,50 @@
         </DataTemplate>
 
         <Style x:Key="TabItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Width" Value="{Binding TabWidth, ElementName=Root}"/>
             <Setter Property="Margin" Value="0,6,2,0"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd" CornerRadius="8,8,0,0" Background="Transparent">
-                            <Grid>
-                                <ContentPresenter/>
-                                <Border x:Name="Underline" Height="2" VerticalAlignment="Top" Margin="10,0"
-                                        CornerRadius="0,0,2,2" Background="{DynamicResource Ember.Accent}" Visibility="Collapsed"/>
-                            </Grid>
-                        </Border>
+                        <StackPanel Orientation="Horizontal">
+                            <!-- Group chip, in front of the group's first tab: click collapses/expands, right-click edits -->
+                            <Border x:Name="Chip" Visibility="Collapsed" Height="22" MinWidth="14" CornerRadius="11" Margin="4,0,6,0"
+                                    Padding="9,0" VerticalAlignment="Center" Background="{Binding Group.Color}" Cursor="Hand"
+                                    ToolTip="Click to collapse or expand. Right-click for options."
+                                    AutomationProperties.Name="{Binding Group.Name, StringFormat='Tab group {0}'}"
+                                    MouseLeftButtonDown="GroupChip_MouseLeftButtonDown">
+                                <TextBlock Text="{Binding Group.Name}" Foreground="White" FontSize="12" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+                            </Border>
+                            <Border x:Name="Bd" Width="{Binding TabWidth, ElementName=Root}" CornerRadius="8,8,0,0" Background="Transparent">
+                                <Grid>
+                                    <ContentPresenter/>
+                                    <Border x:Name="Underline" Height="2" VerticalAlignment="Top" Margin="10,0"
+                                            CornerRadius="0,0,2,2" Background="{DynamicResource Ember.Accent}" Visibility="Collapsed"/>
+                                    <Border x:Name="GroupLine" Height="2" VerticalAlignment="Bottom" Margin="2,0"
+                                            Background="{Binding Group.Color}"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
+                            <Trigger SourceName="Bd" Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ember.SurfaceHover}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Ember.Surface}"/>
                                 <Setter TargetName="Underline" Property="Visibility" Value="Visible"/>
                             </Trigger>
+                            <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                                <Setter TargetName="Bd" Property="Width" Value="40"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Group}" Value="{x:Null}">
+                                <Setter TargetName="GroupLine" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsGroupStart}" Value="True">
+                                <Setter TargetName="Chip" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsInCollapsedGroup}" Value="True">
+                                <Setter TargetName="Bd" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -114,9 +138,14 @@
             <EventSetter Event="PreviewMouseDown" Handler="TabItem_PreviewMouseDown"/>
             <EventSetter Event="PreviewMouseRightButtonUp" Handler="TabItem_RightClick"/>
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsPinned}" Value="True">
-                    <Setter Property="Width" Value="40"/>
-                </DataTrigger>
+                <!-- A hidden tab in a collapsed group takes no space at all -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsInCollapsedGroup}" Value="True"/>
+                        <Condition Binding="{Binding IsGroupStart}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Margin" Value="0"/>
+                </MultiDataTrigger>
             </Style.Triggers>
         </Style>
     </Window.Resources>

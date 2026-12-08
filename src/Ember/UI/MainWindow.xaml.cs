@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -79,6 +80,11 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         Tabs = new TabManager(TabHost, WebEnvironment, IsPrivate);
         TabStrip.ItemsSource = Tabs.Tabs;
         Tabs.Tabs.CollectionChanged += OnTabsCollectionChanged;
+        Tabs.GroupsChanged += (_, _) =>
+        {
+            UpdateTabWidth();
+            if (!IsPrivate) SessionStore.MarkDirty();
+        };
         Tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
         Tabs.CoreCreated += (_, tab) => OnCoreCreated(tab);
         Tabs.PageVisited += (_, tab) =>
@@ -104,8 +110,15 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         if (_restore != null)
         {
             // Restored tabs start unloaded and only load when first activated: fast startup, low RAM.
+            var restored = new List<BrowserTab>();
             for (var i = 0; i < _restore.Tabs.Count; i++)
-                Tabs.AddUnloaded(_restore.Tabs[i], pinned: i < _restore.PinnedCount);
+                restored.Add(Tabs.AddUnloaded(_restore.Tabs[i], pinned: i < _restore.PinnedCount));
+            for (var g = 0; g < _restore.Groups.Count; g++)
+            {
+                var members = restored.Where((_, i) => i < _restore.TabGroups.Count && _restore.TabGroups[i] == g);
+                var saved = _restore.Groups[g];
+                Tabs.CreateGroup(members, saved.Name, saved.Color, saved.Collapsed);
+            }
         }
         if (_startupUrl != null && ResolveInput(_startupUrl) is { } startUrl) await Tabs.OpenAsync(startUrl);
         else if (Tabs.Tabs.Count == 0) await Tabs.OpenAsync(null);
@@ -142,6 +155,7 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         if (Tabs != null)
         {
             // Pinned tabs are first in the strip, so they're first in the saved list.
+            var groupIndex = new Dictionary<TabGroup, int>();
             foreach (var tab in Tabs.Tabs)
             {
                 var url = tab.PendingUrl ?? tab.Url;
@@ -149,7 +163,15 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
                 if (tab == Tabs.Active) saved.ActiveIndex = saved.Tabs.Count;
                 saved.Tabs.Add(url);
                 if (tab.IsPinned) saved.PinnedCount++;
+                var g = -1;
+                if (tab.Group is { } group && !groupIndex.TryGetValue(group, out g))
+                {
+                    g = groupIndex[group] = saved.Groups.Count;
+                    saved.Groups.Add(new SavedGroup { Name = group.Name, Color = group.Color, Collapsed = group.IsCollapsed });
+                }
+                saved.TabGroups.Add(g);
             }
+            if (saved.TabGroups.All(g => g < 0)) saved.TabGroups.Clear(); // keep session.json lean without groups
         }
         var bounds = WindowState == WindowState.Normal && !_isFullscreen ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         if (!bounds.IsEmpty && double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top))
@@ -230,8 +252,10 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         // Caption buttons (3 x 46), new-tab button and margins take the rest.
         var available = Math.Max(0, TabStripArea.ActualWidth - 3 * 46 - 60);
         var pinned = Tabs.Tabs.Count(t => t.IsPinned);
-        var unpinned = Math.Max(1, Tabs.Tabs.Count - pinned);
-        TabWidth = Math.Clamp((available - pinned * (PinnedTabWidth + 2)) / unpinned - 2, MinTabWidth, MaxTabWidth);
+        var unpinned = Math.Max(1, Tabs.Tabs.Count(t => !t.IsPinned && !t.IsInCollapsedGroup));
+        // Group chips: padding + margins + roughly 7 px per character of the name (capped like the chip's MaxWidth).
+        var chips = Tabs.Groups.Sum(g => 28 + Math.Min(140, g.Name.Length * 7.0));
+        TabWidth = Math.Clamp((available - chips - pinned * (PinnedTabWidth + 2)) / unpinned - 2, MinTabWidth, MaxTabWidth);
         TabScroller.MaxWidth = available;
     }
 
@@ -500,6 +524,112 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         else Tabs.Active?.Core?.OpenDefaultDownloadDialog();
     }
 
+    // ----- Tab groups ------------------------------------------------------------------------
+
+    private static string GroupLabel(TabGroup group) =>
+        group.Name.Length > 0 ? group.Name : TabGroup.Palette.FirstOrDefault(p => p.Hex == group.Color).Name + " group";
+
+    private static Border Swatch(string color, double size) => new()
+    {
+        Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
+        Background = (Brush)new BrushConverter().ConvertFromString(color)!,
+    };
+
+    /// <summary>The group chip the click landed on, if any (it sits inside the tab's ListBoxItem).</summary>
+    private static FrameworkElement? FindChip(DependencyObject? element)
+    {
+        for (var current = element; current is not null and not ListBoxItem; current = VisualTreeHelper.GetParent(current))
+            if (current is Border { Name: "Chip" } chip) return chip;
+        return null;
+    }
+
+    private void GroupChip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Handled so the ListBoxItem doesn't select (activate) the tab, which would expand the group again.
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is BrowserTab { Group: { } group }) group.IsCollapsed = !group.IsCollapsed;
+    }
+
+    private void ShowGroupMenu(TabGroup group, FrameworkElement chip)
+    {
+        var menu = new ContextMenu();
+        void Add(string header, Action action)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("Name and color...", () => EditGroup(group));
+        Add(group.IsCollapsed ? "Expand group" : "Collapse group", () => group.IsCollapsed = !group.IsCollapsed);
+        Add("New tab in group", () =>
+        {
+            var last = Tabs.Tabs.LastOrDefault(t => t.Group == group);
+            _ = Tabs.OpenAsync(null, index: last == null ? -1 : Tabs.Tabs.IndexOf(last) + 1, group: group);
+        });
+        menu.Items.Add(new Separator());
+        Add("Ungroup", () => Tabs.Ungroup(group));
+        Add("Close group", () => Tabs.CloseGroup(group));
+        menu.PlacementTarget = chip;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Small editor under the group's chip: name (Enter/Esc) and color swatches. Changes apply live.</summary>
+    private void EditGroup(TabGroup group)
+    {
+        // The chip may have just been created: find it after layout.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            var first = Tabs.Tabs.FirstOrDefault(t => t.Group == group);
+            if (first == null || TabStrip.ItemContainerGenerator.ContainerFromItem(first) is not ListBoxItem container) return;
+            container.ApplyTemplate();
+            var anchor = container.Template.FindName("Chip", container) as FrameworkElement ?? container;
+
+            var original = group.Name;
+            var box = new TextBox { Text = group.Name, Width = 200, Style = (Style)FindResource("EmberTextBox") };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Group name");
+            var colors = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Width = 200 };
+            foreach (var (name, hex) in TabGroup.Palette)
+            {
+                var swatch = new Button
+                {
+                    Style = (Style)FindResource("IconButton"), Width = 22, Height = 22, Margin = new Thickness(0, 0, 0, 0),
+                    Content = Swatch(hex, 14), ToolTip = name,
+                };
+                System.Windows.Automation.AutomationProperties.SetName(swatch, name);
+                swatch.Click += (_, _) => group.Color = hex;
+                colors.Children.Add(swatch);
+            }
+            var panel = new StackPanel();
+            panel.Children.Add(new TextBlock { Text = "Name this group", Margin = new Thickness(0, 0, 0, 6), Foreground = (Brush)FindResource("Ember.TextDim") });
+            panel.Children.Add(box);
+            panel.Children.Add(colors);
+            var border = new Border
+            {
+                Padding = new Thickness(12), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Child = panel,
+            };
+            border.SetResourceReference(Border.BackgroundProperty, "Ember.Surface");
+            border.SetResourceReference(Border.BorderBrushProperty, "Ember.Border");
+            var popup = new Popup
+            {
+                PlacementTarget = anchor, Placement = PlacementMode.Bottom, VerticalOffset = 6,
+                StaysOpen = false, AllowsTransparency = true, Child = border,
+            };
+            box.TextChanged += (_, _) => group.Name = box.Text.Trim();
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape) group.Name = original;
+                if (e.Key is Key.Enter or Key.Escape)
+                {
+                    popup.IsOpen = false;
+                    e.Handled = true;
+                }
+            };
+            popup.IsOpen = true;
+            box.Focus();
+            box.SelectAll();
+        });
+    }
+
     /// <summary>
     /// Opens WebView2's find bar. Handled by the shell so it also works when focus is in the
     /// address bar or a side panel, where the page never sees the keystroke.
@@ -554,6 +684,11 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
     {
         if ((sender as FrameworkElement)?.DataContext is not BrowserTab tab) return;
         e.Handled = true;
+        if (FindChip(e.OriginalSource as DependencyObject) is { } chip && tab.Group is { } chipGroup)
+        {
+            ShowGroupMenu(chipGroup, chip);
+            return;
+        }
         var menu = new ContextMenu();
         void Add(string header, string gesture, Action action, bool enabled = true)
         {
@@ -563,7 +698,24 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         }
         var index = Tabs.Tabs.IndexOf(tab);
         var hasUnpinnedOthers = Tabs.Tabs.Any(t => t != tab && !t.IsPinned);
-        Add("New tab to the right", "", () => _ = Tabs.OpenAsync(null, index: index + 1));
+        Add("New tab to the right", "", () => _ = Tabs.OpenAsync(null, index: index + 1, group: tab.Group));
+        menu.Items.Add(new Separator());
+        if (tab.Group == null)
+        {
+            Add("Add tab to new group", "", () => EditGroup(Tabs.CreateGroup([tab])), enabled: !tab.IsPinned);
+            if (Tabs.Groups.Count > 0 && !tab.IsPinned)
+            {
+                var into = new MenuItem { Header = "Add tab to group" };
+                foreach (var group in Tabs.Groups)
+                {
+                    var item = new MenuItem { Header = GroupLabel(group), Icon = Swatch(group.Color, 10) };
+                    item.Click += (_, _) => Tabs.AddToGroup(tab, group);
+                    into.Items.Add(item);
+                }
+                menu.Items.Add(into);
+            }
+        }
+        else Add("Remove from group", "", () => Tabs.RemoveFromGroup(tab));
         menu.Items.Add(new Separator());
         Add("Reload", "F5", () =>
         {
@@ -626,9 +778,8 @@ public partial class MainWindow : Window, IBrowserHost, ISessionWindow
         if (e.Data.GetData(typeof(BrowserTab)) is not BrowserTab dragged) return;
         var target = (e.OriginalSource as FrameworkElement)?.DataContext as BrowserTab;
         if (target != null && target.IsPinned != dragged.IsPinned) return; // pinned tabs stay in their own block
-        var from = Tabs.Tabs.IndexOf(dragged);
         var to = target == null ? Tabs.Tabs.Count - 1 : Tabs.Tabs.IndexOf(target);
-        if (from >= 0 && to >= 0 && from != to) Tabs.Tabs.Move(from, to);
+        Tabs.MoveTab(dragged, to); // also joins/leaves groups based on where it lands
         SyncSelection();
     }
 

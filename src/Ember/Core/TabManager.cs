@@ -29,6 +29,7 @@ public sealed class TabManager
         _host = host;
         _env = env;
         _isPrivate = isPrivate;
+        Tabs.CollectionChanged += (_, _) => NormalizeGroups();
     }
 
     public ObservableCollection<BrowserTab> Tabs { get; } = new();
@@ -45,10 +46,11 @@ public sealed class TabManager
     public event EventHandler<BrowserTab>? PageVisited;
     public event EventHandler<BrowserTab>? FullScreenChanged;
 
-    public async Task<BrowserTab> OpenAsync(string? url, bool activate = true, int index = -1)
+    /// <param name="group">Group for the new tab; it should be inserted next to that group's tabs.</param>
+    public async Task<BrowserTab> OpenAsync(string? url, bool activate = true, int index = -1, TabGroup? group = null)
     {
         var tab = new BrowserTab { PendingUrl = url ?? BrowserTab.NewTabUrl, Url = url ?? BrowserTab.NewTabUrl };
-        Insert(tab, index);
+        Insert(tab, index, group);
         if (activate) Activate(tab);
         await EnsureViewAsync(tab);
         return tab;
@@ -63,9 +65,10 @@ public sealed class TabManager
         return tab;
     }
 
-    private void Insert(BrowserTab tab, int index)
+    private void Insert(BrowserTab tab, int index, TabGroup? group = null)
     {
         tab.KeepAliveReleased += OnKeepAliveReleased;
+        tab.Group = group != null && Groups.Contains(group) ? group : null;
         if (index < 0 || index > Tabs.Count) Tabs.Add(tab);
         else Tabs.Insert(index, tab);
     }
@@ -73,6 +76,7 @@ public sealed class TabManager
     public void Activate(BrowserTab tab)
     {
         if (Active == tab) return;
+        if (tab.Group is { IsCollapsed: true } collapsed) collapsed.IsCollapsed = false; // showing a tab opens its group
         var previous = Active;
         Active = tab;
 
@@ -140,10 +144,144 @@ public sealed class TabManager
         // pinning appends it to the block, unpinning makes it the first unpinned tab.
         var to = Math.Min(Tabs.Count(t => t.IsPinned && t != tab), Tabs.Count - 1);
         if (to != from) Tabs.Move(from, to);
+        NormalizeGroups(); // pinned tabs leave their group
     }
 
     public Task<BrowserTab> DuplicateAsync(BrowserTab tab) =>
-        OpenAsync(tab.PendingUrl ?? tab.Url, activate: true, index: Tabs.IndexOf(tab) + 1);
+        OpenAsync(tab.PendingUrl ?? tab.Url, activate: true, index: Tabs.IndexOf(tab) + 1, group: tab.Group);
+
+    // ----- Tab groups ---------------------------------------------------------------------
+
+    public ObservableCollection<TabGroup> Groups { get; } = new();
+
+    private int _suspendNormalize;
+
+    /// <summary>Groups the given (unpinned) tabs together where the first of them is. Returns the new group.</summary>
+    public TabGroup CreateGroup(IEnumerable<BrowserTab> tabs, string name = "", string? color = null, bool collapsed = false)
+    {
+        var members = tabs.Where(t => !t.IsPinned && Tabs.Contains(t)).OrderBy(Tabs.IndexOf).ToList();
+        var group = new TabGroup { Name = name, Color = color ?? TabGroup.NextColor(Groups) };
+        group.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TabGroup.IsCollapsed)) OnGroupCollapsedChanged(group);
+            else GroupsChanged?.Invoke(this, EventArgs.Empty);
+        };
+        Groups.Add(group);
+        if (members.Count == 0) return group;
+
+        Batch(() =>
+        {
+            var anchor = members[0];
+            foreach (var tab in members) tab.Group = group;
+            for (var i = 1; i < members.Count; i++)
+            {
+                var from = Tabs.IndexOf(members[i]);
+                var to = Tabs.IndexOf(anchor) + i;
+                if (from < to) to--; // removing it first shifts the target left
+                if (from != to) Tabs.Move(from, to);
+            }
+        });
+        group.IsCollapsed = collapsed;
+        return group;
+    }
+
+    /// <summary>Moves the tab to the end of <paramref name="group"/> (unpinning it if needed).</summary>
+    public void AddToGroup(BrowserTab tab, TabGroup group)
+    {
+        if (!Tabs.Contains(tab) || !Groups.Contains(group) || tab.Group == group) return;
+        Batch(() =>
+        {
+            if (tab.IsPinned) tab.IsPinned = false;
+            var last = Tabs.LastOrDefault(t => t.Group == group && t != tab);
+            tab.Group = group;
+            if (last == null) return;
+            var from = Tabs.IndexOf(tab);
+            var to = Tabs.IndexOf(last) + 1;
+            if (from < to) to--;
+            if (from != to) Tabs.Move(from, to);
+        });
+    }
+
+    /// <summary>Takes the tab out of its group, placing it just after the group.</summary>
+    public void RemoveFromGroup(BrowserTab tab)
+    {
+        if (tab.Group is not { } group) return;
+        Batch(() =>
+        {
+            var last = Tabs.Last(t => t.Group == group);
+            tab.Group = null;
+            var from = Tabs.IndexOf(tab);
+            var to = Tabs.IndexOf(last);
+            if (from < to) Tabs.Move(from, to);
+        });
+    }
+
+    public void Ungroup(TabGroup group) => Batch(() =>
+    {
+        foreach (var tab in Tabs.Where(t => t.Group == group)) tab.Group = null;
+    });
+
+    public void CloseGroup(TabGroup group)
+    {
+        foreach (var tab in Tabs.Where(t => t.Group == group).ToList()) Close(tab);
+    }
+
+    /// <summary>
+    /// Drag and drop: moves the tab, then lets it join the group it was dropped into (both neighbors
+    /// in the same group) or leave its own group when dropped outside it.
+    /// </summary>
+    public void MoveTab(BrowserTab tab, int to)
+    {
+        var from = Tabs.IndexOf(tab);
+        if (from < 0 || to < 0 || to >= Tabs.Count) return;
+        Batch(() =>
+        {
+            if (from != to) Tabs.Move(from, to);
+            var left = to > 0 ? Tabs[to - 1] : null;
+            var right = to < Tabs.Count - 1 ? Tabs[to + 1] : null;
+            if (left?.Group != null && left.Group == right?.Group) tab.Group = left.Group;
+            else if (tab.Group != null && left?.Group != tab.Group && right?.Group != tab.Group) tab.Group = null;
+        });
+    }
+
+    private void OnGroupCollapsedChanged(TabGroup group)
+    {
+        // The active tab can't hide inside a collapsed group: move to the nearest visible tab (or a new one).
+        if (group.IsCollapsed && Active?.Group == group)
+        {
+            var index = Tabs.IndexOf(Active);
+            var next = Tabs.Skip(index).FirstOrDefault(t => t.Group != group)
+                       ?? Tabs.Take(index).LastOrDefault(t => t.Group != group);
+            if (next != null) Activate(next);
+            else _ = OpenAsync(null);
+        }
+        NormalizeGroups();
+    }
+
+    private void Batch(Action change)
+    {
+        _suspendNormalize++;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _suspendNormalize--;
+        }
+        NormalizeGroups();
+    }
+
+    private void NormalizeGroups()
+    {
+        if (_suspendNormalize > 0) return;
+        var live = TabGroup.Normalize(Tabs);
+        foreach (var empty in Groups.Where(g => !live.Contains(g)).ToList()) Groups.Remove(empty);
+        GroupsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Group membership, order, name, color or collapsed state may have changed.</summary>
+    public event EventHandler? GroupsChanged;
 
     /// <summary>Closes every unpinned tab except <paramref name="keep"/>.</summary>
     public void CloseOthers(BrowserTab keep)
@@ -157,6 +295,9 @@ public sealed class TabManager
         var index = Tabs.IndexOf(tab);
         foreach (var t in Tabs.Skip(index + 1).Where(t => !t.IsPinned).ToList()) Close(t);
     }
+
+    /// <summary>Forgets the closed-tab list behind Ctrl+Shift+T (GX Cleaner).</summary>
+    public void ClearRecentlyClosed() => _recentlyClosed.Clear();
 
     public void ReopenClosed()
     {
@@ -314,7 +455,7 @@ public sealed class TabManager
         try
         {
             var tab = new BrowserTab { Url = e.Uri, Title = e.Uri };
-            Insert(tab, Tabs.IndexOf(opener) + 1);
+            Insert(tab, Tabs.IndexOf(opener) + 1, opener.Group);
             Activate(tab);
             tab.CreationTask = CreateViewAsync(tab, navigate: false);
             await tab.CreationTask;

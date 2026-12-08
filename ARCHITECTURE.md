@@ -26,6 +26,12 @@ src/Ember/
 - `Paths.Root` is `%LOCALAPPDATA%\Ember`, or `EMBER_HOME` when set (tests and side-by-side test runs).
 - Unhandled UI exceptions are logged (`Core/Log.cs`) and shown; 5 within a minute closes the app cleanly.
 
+## Tab groups
+- `TabGroup` (Core) + `BrowserTab.Group`. Change membership only through `TabManager` (CreateGroup, AddToGroup,
+  RemoveFromGroup, Ungroup, CloseGroup, MoveTab); `TabGroup.Normalize` enforces the invariants after every change:
+  pinned tabs are ungrouped and a group's tabs are contiguous. Display flags (`IsGroupStart`, `IsInCollapsedGroup`) come from it.
+- Activating a tab expands its group; collapsing the active tab's group activates the nearest visible tab.
+
 ## Seams between shell and features
 - `Features/FeatureRegistry.cs` is the **only** call site from the shell into features:
   `Initialize(host)` (runs once per window; app-wide setup must be idempotent), `GetSidebarItems(host)`,
