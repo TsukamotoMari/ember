@@ -48,7 +48,13 @@ public partial class App : Application
             Log.Warn("Default browser registration refresh failed", ex);
         }
 
-        HandleArgs(e.Args);
+        // Logoff/shutdown closes windows one by one; save them all first so every window comes back.
+        SessionEnding += (_, _) => SessionStore.Freeze();
+
+        if (!e.Args.Contains(SingleInstance.PrivateFlag, StringComparer.OrdinalIgnoreCase) && EmberSettings.Current.RestoreTabsOnStartup)
+            RestoreSession(e.Args);
+        else
+            HandleArgs(e.Args);
         _instance.Listen(args => Dispatcher.BeginInvoke(() => HandleArgs(args)));
     }
 
@@ -79,9 +85,23 @@ public partial class App : Application
         BringToFront(target);
     }
 
-    public MainWindow OpenWindow(bool isPrivate, string? url = null)
+    /// <summary>Reopens every window from the last session; a URL from the command line goes into the first.</summary>
+    private void RestoreSession(string[] args)
     {
-        var window = new MainWindow(isPrivate, url);
+        var url = args.FirstOrDefault(a => !a.StartsWith('-') && a.Length > 0);
+        var saved = SessionStore.Load(EmberSettings.Current);
+        if (saved.Count == 0)
+        {
+            OpenWindow(isPrivate: false, url);
+            return;
+        }
+        OpenWindow(isPrivate: false, url, saved[0]);
+        foreach (var window in saved.Skip(1)) OpenWindow(isPrivate: false, restore: window);
+    }
+
+    public MainWindow OpenWindow(bool isPrivate, string? url = null, SavedWindow? restore = null)
+    {
+        var window = new MainWindow(isPrivate, url, restore);
         _windows.Add(window);
         window.Closed += (_, _) =>
         {
@@ -125,6 +145,10 @@ public partial class App : Application
             MessageBoxButton.YesNo, crashLoop ? MessageBoxImage.Error : MessageBoxImage.Warning);
         if (choice == MessageBoxResult.Yes)
             Process.Start(new ProcessStartInfo(Paths.Logs) { UseShellExecute = true });
-        if (crashLoop) MainWindow?.Close(); // runs the normal Closing path, which saves the session
+        if (crashLoop)
+        {
+            SessionStore.Freeze(); // keep every window, not just the last one standing
+            Shutdown();
+        }
     }
 }

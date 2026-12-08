@@ -13,13 +13,14 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Ember.UI;
 
-public partial class MainWindow : Window, IBrowserHost
+public partial class MainWindow : Window, IBrowserHost, ISessionWindow
 {
     public static readonly DependencyProperty TabWidthProperty =
         DependencyProperty.Register(nameof(TabWidth), typeof(double), typeof(MainWindow), new PropertyMetadata(220.0));
 
     private readonly Dictionary<string, SidebarEntry> _sidebar = new();
     private readonly string? _startupUrl;
+    private readonly SavedWindow? _restore;
     private string? _openPanelId;
     private bool _syncingSelection;
     private bool _settingAddressText;
@@ -27,12 +28,15 @@ public partial class MainWindow : Window, IBrowserHost
     private WindowState _preFullscreenState;
     private Point _dragStart;
 
-    public MainWindow(bool isPrivate = false, string? startupUrl = null)
+    /// <param name="restore">A window from the saved session: its tabs and position. Ignored for private windows.</param>
+    public MainWindow(bool isPrivate = false, string? startupUrl = null, SavedWindow? restore = null)
     {
         IsPrivate = isPrivate;
         _startupUrl = startupUrl;
+        _restore = isPrivate ? null : restore;
         InitializeComponent();
         if (isPrivate) ApplyPrivateLook();
+        if (_restore != null) ApplySavedBounds(_restore);
         Loaded += async (_, _) => await InitializeBrowserAsync();
         StateChanged += (_, _) => UpdateWindowFrame();
         SizeChanged += (_, _) => UpdateTabWidth();
@@ -97,20 +101,66 @@ public partial class MainWindow : Window, IBrowserHost
 
     private async Task RestoreTabsAsync()
     {
-        if (IsPrivate)
-        {
-            await Tabs.OpenAsync(_startupUrl == null ? null : ResolveInput(_startupUrl));
-            return;
-        }
-        if (Settings.RestoreTabsOnStartup)
+        if (_restore != null)
         {
             // Restored tabs start unloaded and only load when first activated: fast startup, low RAM.
-            for (var i = 0; i < Settings.SavedTabs.Count; i++)
-                Tabs.AddUnloaded(Settings.SavedTabs[i], pinned: i < Settings.SavedPinnedCount);
+            for (var i = 0; i < _restore.Tabs.Count; i++)
+                Tabs.AddUnloaded(_restore.Tabs[i], pinned: i < _restore.PinnedCount);
         }
         if (_startupUrl != null && ResolveInput(_startupUrl) is { } startUrl) await Tabs.OpenAsync(startUrl);
         else if (Tabs.Tabs.Count == 0) await Tabs.OpenAsync(null);
-        else Tabs.Activate(Tabs.Tabs[0]);
+        else Tabs.Activate(Tabs.Tabs[Math.Clamp(_restore?.ActiveIndex ?? 0, 0, Tabs.Tabs.Count - 1)]);
+
+        if (IsPrivate) return;
+        SessionStore.Register(this);
+        LocationChanged += (_, _) => SessionStore.MarkDirty();
+        SizeChanged += (_, _) => SessionStore.MarkDirty();
+        StateChanged += (_, _) => SessionStore.MarkDirty();
+    }
+
+    /// <summary>Puts the window where it was, unless that spot is no longer on any screen.</summary>
+    private void ApplySavedBounds(SavedWindow saved)
+    {
+        if (!saved.HasBounds) return;
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var bounds = new Rect(saved.Left!.Value, saved.Top!.Value, saved.Width, saved.Height);
+        var visible = Rect.Intersect(screen, bounds);
+        if (visible.IsEmpty || visible.Width < 100 || visible.Height < 50) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = bounds.Left;
+        Top = bounds.Top;
+        Width = Math.Min(saved.Width, screen.Width);
+        Height = Math.Min(saved.Height, screen.Height);
+        if (saved.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>ISessionWindow: this window's tabs and position for session.json.</summary>
+    public SavedWindow Capture()
+    {
+        var saved = new SavedWindow();
+        if (Tabs != null)
+        {
+            // Pinned tabs are first in the strip, so they're first in the saved list.
+            foreach (var tab in Tabs.Tabs)
+            {
+                var url = tab.PendingUrl ?? tab.Url;
+                if (string.IsNullOrEmpty(url) || BrowserTab.IsNewTab(url)) continue;
+                if (tab == Tabs.Active) saved.ActiveIndex = saved.Tabs.Count;
+                saved.Tabs.Add(url);
+                if (tab.IsPinned) saved.PinnedCount++;
+            }
+        }
+        var bounds = WindowState == WindowState.Normal && !_isFullscreen ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (!bounds.IsEmpty && double.IsFinite(bounds.Left) && double.IsFinite(bounds.Top))
+        {
+            saved.Left = bounds.Left;
+            saved.Top = bounds.Top;
+            saved.Width = bounds.Width;
+            saved.Height = bounds.Height;
+        }
+        saved.Maximized = WindowState == WindowState.Maximized || (_isFullscreen && _preFullscreenState == WindowState.Maximized);
+        return saved;
     }
 
     private void OnTabsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -121,6 +171,7 @@ public partial class MainWindow : Window, IBrowserHost
             foreach (BrowserTab tab in e.NewItems) tab.PropertyChanged += OnTabPropertyChanged;
         UpdateTabWidth();
         SyncSelection();
+        if (!IsPrivate) SessionStore.MarkDirty();
     }
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -128,6 +179,8 @@ public partial class MainWindow : Window, IBrowserHost
         var tab = (BrowserTab)sender!;
         if (e.PropertyName == nameof(BrowserTab.Title) && !IsPrivate) History.UpdateTitle(tab.Url, tab.Title);
         if (e.PropertyName == nameof(BrowserTab.IsPinned)) UpdateTabWidth();
+        if (!IsPrivate && e.PropertyName is nameof(BrowserTab.Url) or nameof(BrowserTab.IsPinned) or nameof(BrowserTab.IsActive))
+            SessionStore.MarkDirty();
         if (tab == Tabs.Active
             && e.PropertyName is nameof(BrowserTab.Url) or nameof(BrowserTab.Title)
                 or nameof(BrowserTab.IsLoading) or nameof(BrowserTab.BlockedCount))
@@ -417,6 +470,7 @@ public partial class MainWindow : Window, IBrowserHost
         }
         var core = Tabs.Active?.Core;
         Add("New tab", "Ctrl+T", () => _ = Tabs.OpenAsync(null));
+        Add("New window", "Ctrl+N", () => ((App)Application.Current).OpenWindow(isPrivate: false));
         Add("New private window", "Ctrl+Shift+N", OpenPrivateWindow);
         Add("Reopen closed tab", "Ctrl+Shift+T", Tabs.ReopenClosed);
         menu.Items.Add(new Separator());
@@ -796,6 +850,7 @@ public partial class MainWindow : Window, IBrowserHost
         {
             case Key.T when ctrl && shift: Tabs.ReopenClosed(); break;
             case Key.N when ctrl && shift: OpenPrivateWindow(); break;
+            case Key.N when ctrl: ((App)Application.Current).OpenWindow(isPrivate: false); break;
             case Key.T when ctrl: _ = Tabs.OpenAsync(null); break;
             case Key.W or Key.F4 when ctrl: if (tab != null) Tabs.Close(tab); break;
             case Key.L when ctrl: FocusAddressBar(); break;
@@ -845,16 +900,7 @@ public partial class MainWindow : Window, IBrowserHost
             e.Cancel = true;
             return;
         }
-        if (Tabs != null && !IsPrivate)
-        {
-            // Pinned tabs are first in the strip, so they're first in the saved list.
-            var saved = Tabs.Tabs
-                .Select(t => (Url: t.PendingUrl ?? t.Url, t.IsPinned))
-                .Where(t => !string.IsNullOrEmpty(t.Url) && !BrowserTab.IsNewTab(t.Url))
-                .ToList();
-            Settings.SavedTabs = saved.Select(t => t.Url).ToList();
-            Settings.SavedPinnedCount = saved.Count(t => t.IsPinned);
-        }
+        if (Tabs != null && !IsPrivate) SessionStore.WindowClosing(this);
         Settings.Save();
         History.Flush();
         Gx?.Monitor.Stop();

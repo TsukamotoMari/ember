@@ -13,8 +13,12 @@ public partial class EmberSettings
     // Browsing
     public string SearchUrl { get; set; } = "https://www.google.com/search?q={0}";
     public bool RestoreTabsOnStartup { get; set; } = true;
+    // Legacy single-window session; read once by SessionStore.Migrate, now kept in session.json.
+    [Obsolete("Use SessionStore")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public List<string> SavedTabs { get; set; } = new();
-    /// <summary>The first N entries of SavedTabs are pinned tabs.</summary>
+    [Obsolete("Use SessionStore")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int SavedPinnedCount { get; set; }
     public bool AdBlockEnabled { get; set; } = true;
 

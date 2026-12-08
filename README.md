@@ -3,7 +3,10 @@
 A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2) and .NET 10 WPF.
 
 ## Features
-- **Tabs**: drag to reorder, middle-click to close, Ctrl+Shift+T to reopen, session restore (restored tabs load lazily).
+- **Tabs and windows**: drag to reorder, middle-click to close, Ctrl+Shift+T to reopen. Ctrl+N opens another window.
+  Session restore brings back every window with its tabs and position (restored tabs load lazily); the session is
+  saved a couple of seconds after each change, so a crash or Windows restart doesn't lose it. Closing one of several
+  windows drops it from the session; closing the last one keeps it.
   The strip scrolls (mouse wheel) when it's full. Right-click a tab to pin, mute, duplicate, bookmark or close others/to the right.
 - **Private windows** (Ctrl+Shift+N or `Ember.exe --private`): InPrivate WebView2 session, nothing written to history or the saved session.
 - **Single instance**: links opened from other apps land as a new tab in the running window.
@@ -33,7 +36,7 @@ A fast, gamer-styled Windows browser built on Chromium (Microsoft Edge WebView2)
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+J | Bookmark, history, bookmarks, downloads |
 | Ctrl+F | Find in page |
-| Ctrl+Shift+N | New private window |
+| Ctrl+N / Ctrl+Shift+N | New window / new private window |
 | F9 | Panic button (configurable) |
 | F11 | Full screen |
 | Shift+Esc | Browser task manager |

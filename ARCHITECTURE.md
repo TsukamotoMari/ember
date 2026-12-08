@@ -20,6 +20,9 @@ src/Ember/
   `Initialize()` must run before WebView2 starts so its processes inherit the CPU job object.
 - Any number of `MainWindow`s; the app exits when the last one closes. A window is normal or private
   (`IBrowserHost.IsPrivate`); private windows use InPrivate controllers and must not write history or session.
+- `SessionStore` (Core) owns session.json: every regular window registers as an `ISessionWindow` and calls
+  `MarkDirty()` on tab/URL/pin/bounds changes (2 s debounce). `WindowClosing` drops a window unless it's the last;
+  `Freeze()` (logoff, crash loop) saves all windows and ignores the teardown that follows.
 - `Paths.Root` is `%LOCALAPPDATA%\Ember`, or `EMBER_HOME` when set (tests and side-by-side test runs).
 - Unhandled UI exceptions are logged (`Core/Log.cs`) and shown; 5 within a minute closes the app cleanly.
 
